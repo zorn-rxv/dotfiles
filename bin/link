@@ -94,10 +94,12 @@ else
 fi
 
 # mise's global config file, not ~/.config/mise itself: mise can keep conf.d
-# drop-ins and other machine state there. `mise use -g` writes through the
+# drop-ins and other machine state there. The tracked name is global.toml
+# because mise reads a mise/config.toml in any directory as that directory's
+# project config, which would make this repo pin its own tools. `mise use -g` writes through the
 # link, so a change made with it shows up here as a diff.
-link_path "$repo_root/mise/config.toml" \
-  "$HOME/.config/mise/config.toml" 'mise/config.toml'
+link_path "$repo_root/mise/global.toml" \
+  "$HOME/.config/mise/config.toml" 'mise/global.toml'
 
 # Zed's settings file, not ~/.config/zed itself: Zed keeps its rules database
 # there. Zed resolves the symlink before it saves. A change made in its UI

@@ -50,7 +50,7 @@ The global config for [worktrunk](https://worktrunk.dev) (`wt`), the tool I crea
 
 ### mise defaults — `mise/`
 
-mise's global `config.toml`, which pins the Elixir and Erlang versions to use wherever a project pins none. QuestLog's `ql.exs` needs it, because my global Claude instructions run that script from any directory, and mise's shim fails in a directory with no pin. The versions match `~/QuestLog`'s own pins. A project with its own pins still uses them.
+mise's global config, tracked as `global.toml` so mise does not also read it as this repo's project config. It pins the Elixir and Erlang versions to use wherever a project pins none. QuestLog's `ql.exs` needs it, because my global Claude instructions run that script from any directory, and mise's shim fails in a directory with no pin. The versions match `~/QuestLog`'s own pins. A project with its own pins still uses them.
 
 ### Zed settings — `zed/`
 
@@ -66,7 +66,7 @@ Fish is my interactive shell, but Claude Code runs its shell commands in zsh, an
 ~/Repos/dotfiles/bin/link
 ```
 
-`bin/link` symlinks `claude/CLAUDE.md`, `settings.json`, `keybindings.json`, `statusline-command.sh`, and the `hooks/` directory into `~/.claude/`, and each skill into `~/.claude/skills/`. It also links the worktrunk config and hooks into `~/.config/worktrunk/`, `herdr/config.toml` into `~/.config/herdr/`, the espanso files into `~/Library/Application Support/espanso/`, `fish/config.fish` into `~/.config/fish/`, `git/ignore` into `~/.config/git/`, `mise/config.toml` into `~/.config/mise/`, `zed/settings.json` into `~/.config/zed/`, and `zsh/zshenv` to `~/.zshenv`. When `wt` is installed, it also installs worktrunk's fish integration, which it regenerates rather than tracks. It's idempotent, and it refuses to overwrite anything that already exists as a real file or directory. Re-run it after adding a skill. It reports, but does not delete, a link left behind by a renamed or removed skill. Editing a linked file takes effect immediately, and a change made in Claude Code's UI writes through the link and shows up here as a diff.
+`bin/link` symlinks `claude/CLAUDE.md`, `settings.json`, `keybindings.json`, `statusline-command.sh`, and the `hooks/` directory into `~/.claude/`, and each skill into `~/.claude/skills/`. It also links the worktrunk config and hooks into `~/.config/worktrunk/`, `herdr/config.toml` into `~/.config/herdr/`, the espanso files into `~/Library/Application Support/espanso/`, `fish/config.fish` into `~/.config/fish/`, `git/ignore` into `~/.config/git/`, `mise/global.toml` to `~/.config/mise/config.toml`, `zed/settings.json` into `~/.config/zed/`, and `zsh/zshenv` to `~/.zshenv`. When `wt` is installed, it also installs worktrunk's fish integration, which it regenerates rather than tracks. It's idempotent, and it refuses to overwrite anything that already exists as a real file or directory. Re-run it after adding a skill. It reports, but does not delete, a link left behind by a renamed or removed skill. Editing a linked file takes effect immediately, and a change made in Claude Code's UI writes through the link and shows up here as a diff.
 
 ## Secrets
 

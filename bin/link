@@ -93,6 +93,12 @@ else
   printf '  WARN     wt fish integration failed to install:\n%s\n' "$wt_output"
 fi
 
+# mise's global config file, not ~/.config/mise itself: mise can keep conf.d
+# drop-ins and other machine state there. `mise use -g` writes through the
+# link, so a change made with it shows up here as a diff.
+link_path "$repo_root/mise/config.toml" \
+  "$HOME/.config/mise/config.toml" 'mise/config.toml'
+
 # Zed's settings file, not ~/.config/zed itself: Zed keeps its rules database
 # there. Zed resolves the symlink before it saves. A change made in its UI
 # lands here and leaves the link in place.

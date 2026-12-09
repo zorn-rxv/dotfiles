@@ -48,6 +48,10 @@ The patterns every repo ignores: editor backups, `.DS_Store`, Claude Code's loca
 
 The global config for [worktrunk](https://worktrunk.dev) (`wt`), the tool I create and remove git worktrees with. It lets parallel coding agents each run a Phoenix app with its own port and databases. Its hooks ready each new worktree and tear it down again, and a `wt herdr` alias opens a new worktree in Herdr. verify-doctor opts in from this machine alone, through a per-project section, so nothing is committed to that team repo. [`worktrunk/README.md`](worktrunk/README.md) is the runbook: setting up a machine, the create, work, and remove flow, and how an app opts in. [`docs/adr/`](docs/adr) records why the pieces fit this way.
 
+### mise defaults — `mise/`
+
+mise's global `config.toml`, which pins the Elixir and Erlang versions to use wherever a project pins none. QuestLog's `ql.exs` needs it, because my global Claude instructions run that script from any directory, and mise's shim fails in a directory with no pin. The versions match `~/QuestLog`'s own pins. A project with its own pins still uses them.
+
 ### Zed settings — `zed/`
 
 My [Zed](https://zed.dev) `settings.json`. Its `auto_install_extensions` list makes a fresh machine install the extensions the language-server settings rely on. It also turns off Zed's telemetry. The editor font is [MonoLisa](https://www.monolisa.dev), which is licensed and not in this repo, so install its OTF files by hand. Only that file is tracked. My theme is a built-in, so `themes/` is empty and not tracked. The rules database in `~/.config/zed/prompts/` is binary and stays out.
@@ -62,7 +66,7 @@ Fish is my interactive shell, but Claude Code runs its shell commands in zsh, an
 ~/Repos/dotfiles/bin/link
 ```
 
-`bin/link` symlinks `claude/CLAUDE.md`, `settings.json`, `keybindings.json`, `statusline-command.sh`, and the `hooks/` directory into `~/.claude/`, and each skill into `~/.claude/skills/`. It also links the worktrunk config and hooks into `~/.config/worktrunk/`, `herdr/config.toml` into `~/.config/herdr/`, the espanso files into `~/Library/Application Support/espanso/`, `fish/config.fish` into `~/.config/fish/`, `git/ignore` into `~/.config/git/`, `zed/settings.json` into `~/.config/zed/`, and `zsh/zshenv` to `~/.zshenv`. When `wt` is installed, it also installs worktrunk's fish integration, which it regenerates rather than tracks. It's idempotent, and it refuses to overwrite anything that already exists as a real file or directory. Re-run it after adding a skill. It reports, but does not delete, a link left behind by a renamed or removed skill. Editing a linked file takes effect immediately, and a change made in Claude Code's UI writes through the link and shows up here as a diff.
+`bin/link` symlinks `claude/CLAUDE.md`, `settings.json`, `keybindings.json`, `statusline-command.sh`, and the `hooks/` directory into `~/.claude/`, and each skill into `~/.claude/skills/`. It also links the worktrunk config and hooks into `~/.config/worktrunk/`, `herdr/config.toml` into `~/.config/herdr/`, the espanso files into `~/Library/Application Support/espanso/`, `fish/config.fish` into `~/.config/fish/`, `git/ignore` into `~/.config/git/`, `mise/config.toml` into `~/.config/mise/`, `zed/settings.json` into `~/.config/zed/`, and `zsh/zshenv` to `~/.zshenv`. When `wt` is installed, it also installs worktrunk's fish integration, which it regenerates rather than tracks. It's idempotent, and it refuses to overwrite anything that already exists as a real file or directory. Re-run it after adding a skill. It reports, but does not delete, a link left behind by a renamed or removed skill. Editing a linked file takes effect immediately, and a change made in Claude Code's UI writes through the link and shows up here as a diff.
 
 ## Secrets
 

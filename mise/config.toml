@@ -1,0 +1,7 @@
+# mise's global defaults, used wherever no project pins its own version.
+# QuestLog's ql.exs runs from any directory, as claude/CLAUDE.md requires.
+# Without a global Elixir, mise's shim fails in every repo that pins none.
+# These match ~/QuestLog's own pins. A repo with its own pins still uses them.
+[tools]
+elixir = "1.20.5-otp-29"
+erlang = "29.1.2"

@@ -18,29 +18,30 @@ The user has asked for a **retrospective**. You are proposing improvements to th
 
 ### 1. Read the session
 
-The **primary session** is the current one, unless the user names another. Session logs live in `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the project's absolute path with every character that is not a letter or digit replaced by `-`. Each log line records the session's `cwd`.
+The **primary session** is the current one, unless the user names another. Session logs live in `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the project's absolute path with every character that is not a letter or digit replaced by `-`. Each message in a log records the session's `cwd` and `gitBranch`.
 
-The user can name a session by its id or path, by a branch, or by a `/dispatch` agent name such as `ql-90`. The worktree for a branch may already be removed, so resolve the name from the logs, not from `git worktree list`:
+**The repo's sessions** are spread across several of these directories, because each worktree gets its own. `<repo path>` is the primary checkout's path. Find candidate directories by name: the slug of `<repo path>`, and every directory whose name starts with that slug followed by `-`. A name is only a lead. Another repo can share the prefix, as `~/Repos/dotfiles-zorn` shares it with `~/Repos/dotfiles`. The slug also turns the `.` in a worktree's path into `-`, so a worktree's directory and such a repo's directory look alike. Keep a session only when its `cwd` passes one of two tests:
 
-- **A branch** resolves to the newest session whose `cwd` is that branch's worktree path. `wt herdr` puts a worktree beside the primary checkout, at `<repo path>.<branch>` with each `/` in the branch replaced by `-`. So the branch `zorn/alias-order` of `~/Repos/verify-doctor` lives at `~/Repos/verify-doctor.zorn-alias-order`. Look in that path's slug directory, and confirm the `cwd`, because the slug turns `.` and `-` into the same character.
-- **An agent name** resolves to the newest session whose first prompt is the `/implement` call that `/dispatch` sent it: `/implement QL-90` for `ql-90`, or `/implement` with a task URL that holds the six digits of `asana-123456`. Search the directories that step 2 lists.
+- **The worktree still exists:** `git -C <cwd> rev-parse --path-format=absolute --git-common-dir` prints the same path as it does in `<repo path>`.
+- **The worktree is gone:** merging, `/dispatch release`, and `/dispatch clean` remove worktrees, so most past sessions fall here. Keep the session when its `cwd` is, or sits under, one of these paths:
+  - `<repo path>.<anything>`, worktrunk's default layout, which `wt herdr` uses
+  - `<repo path>/.claude/worktrees/`, where Claude puts its own worktrees
 
-`/retro` usually runs from the primary checkout, where the current session can be the dispatcher's. A dispatcher's log holds launches, status, and removals, not the implementation. When most of the current session's prompts are `/dispatch` calls, say so. List the sessions of the agents it dispatched, from the same period, with each one's branch, and ask which to take as the primary session.
+The user can name the primary session by its id or path, by a branch, or by a `/dispatch` agent name. The worktree may already be removed, so resolve the name from the repo's sessions, not from `git worktree list`:
+
+- **A branch** resolves to the newest session whose `gitBranch` is that branch.
+- **`ql-90` or `asana-123456`** resolves to the newest session whose first prompt is the `/implement` call from `/dispatch`: `/implement QL-90`, or `/implement` with a task URL that contains `123456`.
+- **`pr-123`** resolves to the branch of pull request 123, from `gh pr view 123 --json headRefName`, and then to that branch's newest session.
+
+When the user names no session, check whether the current one is a dispatcher's. `/retro` usually runs from the primary checkout, and a dispatcher's log holds launches, status, and removals, not the implementation. When most of its prompts are `/dispatch` calls, tell the user that the current session is a dispatcher's. Take the branches from its `wt herdr` and `wt herdr-resume` calls, resolve each one to its newest session, and list them. Ask which one to take as the primary session.
 
 Find the moments the agent struggled: it hunted a long time for a file or fact, made a mistake a tool could have caught, slipped a mistake past review, made an expensive tool call for little return, lacked information it had no way to reach, or was corrected by the user.
 
-The step is done when every struggle is listed with the moment it happened.
+The step is done when the primary session is settled and every struggle in it is listed with the moment it happened.
 
 ### 2. Scan recent sessions for repeats
 
-Dispatch one sub-agent to read the **five most recent other sessions of the same repo**. A number in the arguments overrides the count. Each worktree gets its own `~/.claude/projects/<slug>/` directory, so the repo's sessions are spread across several. Give the sub-agent the repo's primary checkout path, its slug, and its `git rev-parse --git-common-dir`.
-
-The sub-agent finds candidate directories by name: the repo's slug, every directory whose name starts with the slug followed by `-`, and every directory whose name starts with the slug of `~/.herdr/worktrees/<repo directory name>/`. A name is only a lead. Another repo can share the prefix, as `~/Repos/dotfiles-zorn` shares `dotfiles-` with `~/Repos/dotfiles`, and the slug erases the `.` that sets a worktree apart from such a repo. So the sub-agent keeps a session only by its `cwd`:
-
-- **The worktree still exists:** keep the session when `git -C <cwd> rev-parse --git-common-dir` matches the repo's.
-- **The worktree is gone:** most past sessions are here, because merging, `/dispatch release`, and `/dispatch clean` remove worktrees. Keep the session when its `cwd` is, or sits under, one of the repo's worktree paths: `<repo path>.<anything>`, the layout `wt herdr` uses; the repo's own `.claude/worktrees/`; or `~/.herdr/worktrees/<repo directory name>/`.
-
-The sub-agent reads the raw logs so you do not — they are large, and only the patterns matter here.
+Start one sub-agent to read the **five most recent other sessions of the same repo**. A number in the arguments overrides the count. Give it `<repo path>`, and paste step 1's rules for finding the repo's sessions into its prompt, since it has no other access to them. The sub-agent reads the raw logs so you do not — they are large, and only the patterns matter here.
 
 Give it the list of struggles from step 1, and the brief: "For each struggle, report the sessions where the same struggle recurs, citing the session id and what happened in one line. Then report any other struggle that recurs in two or more of these sessions. Report only struggles that recur."
 

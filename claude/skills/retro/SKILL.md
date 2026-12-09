@@ -28,7 +28,7 @@ The step is done when the primary session is the current one, or the one the use
 
 ### 2. Scan recent sessions for repeats
 
-Start one sub-agent to read the **five most recent sessions of the same repo**, other than the primary session and the current one. A number in the arguments overrides the count. Give it the absolute path of [reference/sessions.md](reference/sessions.md), and have it find the repo's sessions as that file says. The sub-agent reads the raw logs so you do not — they are large, and only the patterns matter here.
+Start one sub-agent to read the **five most recent sessions of the same repo**, other than the primary session and the current one. A number in the arguments overrides the count. Give it the IDs of both sessions to skip, where the current one is `${CLAUDE_SESSION_ID}`. Give it the absolute path of [reference/sessions.md](reference/sessions.md), and have it find the repo's sessions as that file says. The sub-agent reads the raw logs so you do not — they are large, and only the patterns matter here.
 
 Give it the list of struggles from step 1, and the brief: "For each struggle, report the sessions where the same struggle recurs, citing the session id and what happened in one line. Then report any other struggle that recurs in two or more of these sessions. Report only struggles that recur."
 
@@ -57,7 +57,7 @@ A fix lives in one of two places, and the candidate names which:
 - **Repo** — the project the session worked in: its `AGENTS.md`, `CODING_STANDARDS.md`, docs, linter config, or CI.
 - **Global** — the dotfiles repo that `~/.claude/` links into, found by resolving any symlink in `~/.claude/skills/`: a skill, the global `CLAUDE.md`, hooks, or settings. Name the source path in dotfiles, not the `~/.claude/` path.
 
-Memory is the exception: it lives in the `memory/` directory beside the session's log, and its fix is usually to delete the memory once a repo or global fix makes it redundant.
+Memory is the exception: it lives in `~/.claude/projects/<slug>/memory/`, where `<slug>` is the slug of `<repo path>` as [reference/sessions.md](reference/sessions.md) defines them, and its fix is usually to delete the memory once a repo or global fix makes it redundant.
 
 ### 5. Present the candidates
 

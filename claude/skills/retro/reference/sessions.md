@@ -1,6 +1,6 @@
 # Finding sessions
 
-Session logs live in `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the project's absolute path with every character that is not a letter or digit replaced by `-`. Each message in a log records the session's `cwd` and `gitBranch`.
+Session logs live in `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the project's absolute path with every character that is not a letter or digit replaced by `-`. The `user` and `assistant` messages in a log record the session's `cwd` and `gitBranch`. The first line is a `mode` record and has neither.
 
 ## The repo's sessions
 
@@ -16,5 +16,5 @@ Each worktree gets its own slug directory, so a repo's sessions are spread acros
 Resolve a named session from the repo's sessions. Leave the current session out, because it can be on the same branch.
 
 - **A branch** resolves to the newest session whose `gitBranch` is that branch.
-- **`ql-90` or `asana-123456`** resolves through the agent's first session, which starts with the `/implement` call from `/dispatch`. The log records that call as `<command-name>/implement</command-name>`, with the work item in `<command-args>`: `QL-90`, or a task URL whose last number, the task GID, ends in `123456`. Take that session's `gitBranch`, and resolve the branch as above, so work done after a `/clear` counts too.
+- **`ql-90` or `asana-123456`** resolves through the newest session that starts with the `/implement` call from `/dispatch`. A re-dispatch starts a new one, perhaps on a new branch. The log records that call as `<command-name>/implement</command-name>`, with the work item in `<command-args>`: `QL-90`, or a task URL whose last number, the task GID, ends in `123456`. Take that session's `gitBranch`, and resolve the branch as above, so work done after a `/clear` counts too.
 - **`pr-123`** resolves to the branch of pull request 123, from `gh pr view 123 --json headRefName`, and then to that branch's newest session.

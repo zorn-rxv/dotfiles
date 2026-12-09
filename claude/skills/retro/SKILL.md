@@ -18,34 +18,23 @@ The user has asked for a **retrospective**. You are proposing improvements to th
 
 ### 1. Read the session
 
-The **primary session** is the current one, unless the user names another. Session logs live in `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the project's absolute path with every character that is not a letter or digit replaced by `-`. Each message in a log records the session's `cwd` and `gitBranch`.
+The **primary session** is the current one, unless the user names another by its id or path, a branch, or a `/dispatch` agent name. To find a named session, read [reference/sessions.md](reference/sessions.md).
 
-**The repo's sessions** are spread across several of these directories, because each worktree gets its own. `<repo path>` is the primary checkout's path: the parent of `git rev-parse --path-format=absolute --git-common-dir`, which gives the same answer from any worktree. Find candidate directories by name: the slug of `<repo path>`, and every directory whose name starts with that slug followed by `-`. A name is only a lead. Another repo can share the prefix, as `~/Repos/dotfiles-zorn` shares it with `~/Repos/dotfiles`. The slug also turns the `.` in a worktree's path into `-`, so a worktree's directory and such a repo's directory look alike. Keep a session only when its `cwd` passes one of two tests:
-
-- **The worktree still exists:** `git -C <cwd> rev-parse --path-format=absolute --git-common-dir` prints the same path as it does in `<repo path>`.
-- **The worktree is gone:** the `cwd` no longer exists. Merging, `/dispatch release`, and `/dispatch clean` remove worktrees, so most past sessions fall here. Keep the session when its `cwd` was, or sat under, one of these paths:
-  - `<repo path>.<anything>`, worktrunk's default layout, which `wt herdr` uses
-  - `<repo path>/.claude/worktrees/`, where Claude puts its own worktrees
-
-The user can name the primary session by its id or path, by a branch, or by a `/dispatch` agent name. The worktree may already be removed, so resolve the name from the repo's sessions, not from `git worktree list`. Leave the current session out, because it can be on the same branch:
-
-- **A branch** resolves to the newest session whose `gitBranch` is that branch.
-- **`ql-90` or `asana-123456`** resolves through the agent's first session, which starts with the `/implement` call from `/dispatch`. The log records that call as `<command-name>/implement</command-name>`, with the work item in `<command-args>`: `QL-90`, or a task URL whose last number, the task GID, ends in `123456`. Other numbers in the URL can hold the same digits, so check only the last one. Take that session's `gitBranch`, and resolve the branch as above, so work done after a `/clear` counts too.
-- **`pr-123`** resolves to the branch of pull request 123, from `gh pr view 123 --json headRefName`, and then to that branch's newest session.
-
-When the user names no session, check whether the current one is a dispatcher's. `/retro` usually runs from the primary checkout, and a dispatcher's log holds launches, status, and removals, not the implementation. When most of its prompts are `/dispatch` calls, tell the user that the current session is a dispatcher's. Take the branches from its `wt herdr` and `wt herdr-resume` calls, resolve each one to its newest session, and list them. Ask which one to take as the primary session. When it has no such calls, say so and ask for a branch instead.
+When the user names no session, check whether the current one is a dispatcher's. `/retro` usually runs from the primary checkout, and a dispatcher's log holds launches, status, and removals, not the implementation. When most of its prompts are `/dispatch` calls, tell the user that the current session is a dispatcher's. Take the branches from its `wt herdr` and `wt herdr-resume` calls, resolve each one to its newest session as [reference/sessions.md](reference/sessions.md) says, and list them. Ask which one to take as the primary session. When it has no such calls, say so and ask for a branch instead.
 
 Find the moments the agent struggled: it hunted a long time for a file or fact, made a mistake a tool could have caught, slipped a mistake past review, made an expensive tool call for little return, lacked information it had no way to reach, or was corrected by the user.
 
-The step is done when the primary session is settled and every struggle in it is listed with the moment it happened.
+The step is done when the primary session is the current one, or the one the user named or picked, and every struggle in it is listed with the moment it happened.
 
 ### 2. Scan recent sessions for repeats
 
-Start one sub-agent to read the **five most recent sessions of the same repo**, other than the primary session and the current one. A number in the arguments overrides the count. Give it `<repo path>`, and paste step 1's rules for finding the repo's sessions into its prompt, since it has no other access to them. The sub-agent reads the raw logs so you do not — they are large, and only the patterns matter here.
+Start one sub-agent to read the **five most recent sessions of the same repo**, other than the primary session and the current one. A number in the arguments overrides the count. Give it the absolute path of [reference/sessions.md](reference/sessions.md), and have it find the repo's sessions as that file says. The sub-agent reads the raw logs so you do not — they are large, and only the patterns matter here.
 
 Give it the list of struggles from step 1, and the brief: "For each struggle, report the sessions where the same struggle recurs, citing the session id and what happened in one line. Then report any other struggle that recurs in two or more of these sessions. Report only struggles that recur."
 
 Past sessions add weight. A struggle seen in several sessions is a pattern, whether or not the primary session shows it, and a pattern raises its severity.
+
+The step is done when the sub-agent's report is back and each recurrence is attached to its struggle.
 
 ### 3. Find candidates
 
@@ -68,7 +57,7 @@ A fix lives in one of two places, and the candidate names which:
 - **Repo** — the project the session worked in: its `AGENTS.md`, `CODING_STANDARDS.md`, docs, linter config, or CI.
 - **Global** — the dotfiles repo that `~/.claude/` links into, found by resolving any symlink in `~/.claude/skills/`: a skill, the global `CLAUDE.md`, hooks, or settings. Name the source path in dotfiles, not the `~/.claude/` path.
 
-Memory is the exception: it lives in `~/.claude/projects/<slug>/memory/`, and its fix is usually to delete the memory once a repo or global fix makes it redundant.
+Memory is the exception: it lives in the `memory/` directory beside the session's log, and its fix is usually to delete the memory once a repo or global fix makes it redundant.
 
 ### 5. Present the candidates
 

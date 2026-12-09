@@ -30,6 +30,7 @@ links=(
   ".config/worktrunk/hooks=worktrunk/hooks"
   ".config/herdr/config.toml=herdr/config.toml"
   ".config/fish/config.fish=fish/config.fish"
+  ".config/mise/config.toml=mise/global.toml"
   ".config/zed/settings.json=zed/settings.json"
   ".zshenv=zsh/zshenv"
   ".config/git/ignore=git/ignore"

@@ -26,7 +26,7 @@ A **work item** is an Asana task, named by its URL, or a QuestLog issue, named b
 - **Read `herdr --skill` before your first `herdr` command.** Herdr maintains it, and it covers agent readiness, `blocked` states, and timeouts.
 - **Stay in the primary checkout.** Run every command from it, and never `cd` your shell into a worktree ([herdrdev/herdr#4293](https://github.com/herdrdev/herdr/issues/4293)). The global Worktrees rule says how to detect a linked worktree. If you are in one, stop and say so.
 - **Follow the runbook.** [`worktrunk/README.md`](https://github.com/zorn-rxv/dotfiles/blob/main/worktrunk/README.md) covers `wt herdr`, `wt remove`, and what to do when a removal stops.
-- **Ask Herdr about agents.** Run `herdr agent list` before you say anything about an agent. It gives each agent's `cwd` and `agent_status`. Your memory of what you started is not evidence of what is running.
+- **Read agents from Herdr, not memory.** Your memory of what you started is not evidence of what is running. [`scripts/worktree-status.sh`](scripts/worktree-status.sh) calls `herdr agent list` itself. Its `agents` field gives each worktree's agents with their status. Reading that field counts as asking Herdr. Do not also run a bare `herdr agent list`: it repeats the script's call and lists the agents in every Herdr workspace, including other repos and your own pane. Launch's live-agent-name check runs inside `scripts/preflight.sh`, because no worktree exists yet for the status script to report on. Run `herdr agent list` yourself only to find an agent the script's output does not show, such as one whose workspace outlived its removed worktree.
 - **Refresh before you report a remote branch.** Run `git fetch --prune` before you say whether a branch exists on GitHub. `gh` reads pull requests from GitHub directly.
 
 ## Launch
@@ -50,14 +50,14 @@ A **work item** is an Asana task, named by its URL, or a QuestLog issue, named b
    Show one row per work item with its ID, name, agent name, and branch. Mark a row "skip" when its task is completed or its issue is closed, when its branch or agent name repeats an earlier row's, or when it is already dispatched. It is already dispatched when any of these exists:
 
    - **The planned branch:** `git branch --list <branch>`, `git worktree list`.
-   - **A live agent with the same name:** `herdr agent list`.
+   - **A live agent with the same name:** `scripts/preflight.sh` reads it from Herdr.
    - **An open pull request of yours whose body names the work item:** `gh pr list --state open --author @me --search '"<GID or ID>" in:body' --json number,headRefName`. Search for the task's GID, not its URL, because Asana writes one task's URL in several forms. Quote the term, so search does not split `QL-90` into `QL` and `90`. Keep `--author @me`: a teammate's pull request can name the same task, and resuming it would push to their branch. One exception: when no worktree exists for that pull request's `headRefName` and no live agent has the row's agent name, the work item is **released**, not dispatched. A local branch may still exist, because a plain `wt remove` keeps an unmerged branch. When that branch has commits origin lacks, mark the row "skip" and name the branch. Otherwise mark its row "resume", not "skip", and use the pull request's `headRefName` as its branch. Say on the row that the resumed worktree gets new databases, so dev data from before the release is gone. Check every such pull request, not only the first. Skip the row when any one is still dispatched, or when more than one was released, because then no single branch is the one to resume. A released pull request wins over the planned-branch check: its branch can be the planned branch, because a re-dispatch can derive the same slug. When the planned branch exists here under a different name from the released pull request's, skip the row, because the work item is still being worked on there.
 
    A lookup that fails stops the check. Never read a failed `herdr`, `git`, or `gh` call as "nothing found", because that launches a second agent onto dispatched work.
 
    A fresh slug can differ from an earlier run's, so the branch check alone misses a re-dispatch.
 
-   [`scripts/preflight.sh`](scripts/preflight.sh) `<branch> <agent name> <GID or ID>` runs every check in this step, including the GitHub name check below, and prints a JSON verdict: `clear`, `skip`, `resume`, or `rename`, with its reason and the branch to launch. Run it once per row. The rules here say what each verdict means.
+   [`scripts/preflight.sh`](scripts/preflight.sh) `<branch> <agent name> <GID or ID>` runs every check in this step, including the GitHub name check below, and prints a JSON verdict: `clear`, `skip`, `resume`, or `rename`, with its reason and the branch to launch. Run it once per row, in place of running these lookups yourself. The rules here say what each verdict means.
 
    For a row that is neither skipped nor resumed, check that the planned branch name is unused on GitHub too: `git ls-remote --heads origin refs/heads/<branch>` and `gh pr list --head <branch> --state all`. A work item whose earlier pull request closed or merged gets the same slug again. Reusing it would branch from `main` beside the old remote branch, and `/implement` would find the old pull request and stop. When the name is taken, pick a different slug, for example by adding a word from the work item's name.
 
@@ -90,7 +90,7 @@ A **work item** is an Asana task, named by its URL, or a QuestLog issue, named b
 
    When `mine` is false, add "Do not commit or push." to the prompt. The branch belongs to a teammate.
 
-Launch is done when `herdr agent list` shows one agent per launched work item or PR row, each with its `cwd` in its own worktree. Report the Status table.
+Run `scripts/worktree-status.sh` once. Launch is done when, for each launched work item and PR row, the script's output holds a worktree on its branch whose `agents` field names its agent. The script lists an agent only under the worktree that holds its `cwd`, so a name in that field shows the agent runs there. Report the full Status table from the same output. One call then both verifies the launch and builds the report.
 
 ## Status
 
@@ -117,7 +117,7 @@ Release removes a worktree whose work is safe on GitHub, so the user can move on
 
    - **A pull request holds its work:** a pull request for its branch, in any state, has a `headRefOid` that equals the worktree's `HEAD` or descends from it. That proves GitHub has every commit. [ADR 0005](https://github.com/zorn-rxv/dotfiles/blob/main/docs/adr/0005-release-allows-a-stale-head.md) records why a pull request that has moved on still counts.
    - **Its tree is clean:** `git -C <path> status --porcelain` prints nothing.
-   - **Its agent is idle:** every agent in `herdr agent list` with its `cwd` in the worktree is `idle` or `done`. Herdr reports `unknown` when it cannot tell, often on a fresh pane, so `unknown` and any other status count as not idle. Removal kills the agent, along with any question it is waiting on.
+   - **Its agent is idle:** every agent whose `cwd` is in the worktree is `idle` or `done`. Herdr reports `unknown` when it cannot tell, often on a fresh pane, so `unknown` and any other status count as not idle. Removal kills the agent, along with any question it is waiting on.
 
    `scripts/worktree-status.sh <branch>` applies all three, and its `releasable` field is `yes` or the first reason that fails. Leave any worktree that fails a check, and report the reason. Never push, commit, or stash to make one pass, and never pass `-f`. Those choices are the user's.
 

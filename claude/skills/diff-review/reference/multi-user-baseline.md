@@ -2,7 +2,7 @@
 
 Phoenix LiveView–first. The concern *names* — stale read, lost update, unhandled conflict — transfer off Phoenix even where the specific *fix* does not.
 
-Read every write path in the diff as if two people act on the same resource at once, one in each browser tab, each holding the struct their page loaded. The second actor can also be a background job that runs while a person saves a change. The items fall into three groups. The server group applies to context functions and background jobs that write. The UI group applies to every LiveView and controller that calls them, whether the diff changes it or not. The test group applies to both.
+Read every write path in the diff as if two people act on the same resource at once, one in each browser tab, each holding the struct their page loaded. The second actor can also be a background job that runs while a person saves a change. The items fall into three groups. The server group applies to context functions and background jobs that write. The UI group applies to every LiveView and controller that calls those context functions, whether the diff changes it or not. The test group applies to both.
 
 ## Server: the stored row decides
 

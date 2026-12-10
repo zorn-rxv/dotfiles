@@ -49,13 +49,19 @@ Run the project's typecheck and the test file under change as you go; run the fu
 
 Run `diff-review` against `main`. Reviewing here rather than after pushing is the whole point of the ordering — the diff is still cheap to change.
 
+Before you apply anything from either review, note the branch's `HEAD` SHA as the **review point**. Commit each review's fixes before the next review runs. Then the fixes form a commit range that the re-review below can target.
+
 Apply what it recommends. Findings arrive as a numbered decision list, and that skill's contract governs how the user's reply is read.
 
 Once those changes are applied, run `code-review` yourself through the Skill tool. It hunts correctness bugs, which `diff-review` targets only for races between users, and no bot reviews the PR after it opens — so this is the last bug-hunting pass before a person sees the change. It runs after the `diff-review` changes so that it reviews the code that will ship, those changes included.
 
 Always pass `high` as the effort level. Never pass `max` or `ultra` unless the user asks: those levels start many reviewer subagents and cost the most. Leave out `--fix` and `--comment`. Present its findings as a decision list, and apply them the same way as `diff-review`'s.
 
-Move to step 5 only after the `code-review` findings are settled. If the skill cannot run, say so and stop. Do not proceed as though the pass happened when it did not.
+Then re-review the fixes. Run `code-review` again with `high <review point>..HEAD` as its target, so it reviews only the commits that fixed findings from both reviews. Code written to fix a review finding gets less scrutiny than the original change: in a three-month sample, three of the four catchable high-severity bugs that reached a human reviewer sat in fix commits. dotfiles ADR 0006 records the evidence and why this beats a second whole-branch review. Settle its findings the same way as before.
+
+If the re-review led to new fixes, re-review again, from the previous re-review's `HEAD` to the new `HEAD`. Stop after two re-reviews. If the second one still finds something, apply what is settled and tell the user that the cap was reached, because fixes that keep producing findings need a person's look. Skip the re-review entirely when neither review led to a change, since the range is empty.
+
+Move to step 5 only after the last review's findings are settled. If the skill cannot run, say so and stop. Do not proceed as though the pass happened when it did not.
 
 Then list the pages the change touches, so the user can check them by hand without asking. Give each one as a full URL on this worktree's dev server port, with the role to sign in as and what to look for. When the change shows on no page, say so in one line.
 

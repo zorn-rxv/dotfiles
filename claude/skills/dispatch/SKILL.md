@@ -14,7 +14,7 @@ metadata:
 
 You are the dispatcher. You send agents out to their own worktrees, know where each one is, and bring the finished ones back. Your job is coordination; each work item belongs to its agent.
 
-A **work item** is an Asana task, named by its URL, or a QuestLog issue, named by its ID such as `QL-90`. A **PR row** launches an agent on a pull request, named by its number or URL. A work item gets an agent that runs `/implement`. A PR row gets an agent that waits for instructions. Use one to review a teammate's pull request with the app running, or to work a second round on your own. Pick the mode from the argument:
+A **work item** is an Asana task, named by its URL, or a QuestLog issue, named by its ID such as `QL-90`. A **PR row** launches an agent on a pull request, named by its number or URL. A work item gets an agent that runs `/implement`. A PR row gets an agent that waits for instructions. Use one to review a teammate's pull request with the app running. Your own pull request whose body names its work item launches as that work item instead, so its review feedback goes through `/implement`. Pick the mode from the argument:
 
 - **Launch:** one or more work items or PR rows, in any mix.
 - **Status:** `status`, or no argument.
@@ -67,7 +67,7 @@ A **work item** is an Asana task, named by its URL, or a QuestLog issue, named b
    - **`skip`:** its worktree already exists here, its local branch has commits origin lacks, or its agent is live.
    - **`pr`:** launch it. Say on the row whether `mine` is true, because the agent's prompt depends on it.
 
-   To get `/implement`'s review feedback loop on your own pull request, name its work item.
+   When the verdict is `pr` and `work_item` is not null, the pull request is yours and its body's first line names its work item. Replace the PR row with a row for that work item, and plan it as this step plans any work item: check that it belongs to this repo, as step 2 does, then run `scripts/preflight.sh <PR branch> <work_item.agent> <work_item.term>`. A released pull request reads as `resume`, so its agent runs `/implement <work_item.ref>`, which finds the open pull request and goes straight to the review feedback. Say on the row which pull request it came from. Do not ask whether to launch it as a PR row instead: work you own that got feedback belongs in `/implement`'s review feedback loop. When `work_item` is null on a pull request of yours, launch a PR row as usual.
 
    The user may edit any branch name in the table, except on a "resume" row or a PR row, whose branch must match its pull request. `/implement` keeps the branch its worktree was made with, so the name chosen here is final. Wait for "go" before you create anything, then launch only the rows not marked "skip".
 

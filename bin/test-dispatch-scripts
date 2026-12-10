@@ -279,14 +279,30 @@ check "a Herdr reply with no agents list aborts preflight" "abort ok" "$malforme
 printf 'preflight.sh --pr\n'
 echo '{"nameWithOwner":"acme/app"}' >"$fake/repo.json"
 echo '{"login":"me"}' >"$fake/me.json"
-pr_view() { # number branch author state cross url
-  printf '{"number":%s,"headRefName":"%s","author":{"login":"%s"},"state":"%s","isCrossRepository":%s,"url":"%s","title":"Fix it"}\n' "$@" >"$fake/pr-view.json"
+pr_view() { # number branch author state cross url [body]
+  jq -n --argjson n "$1" --arg b "$2" --arg a "$3" --arg s "$4" --argjson c "$5" --arg u "$6" --arg body "${7:-}" \
+    '{number: $n, headRefName: $b, author: {login: $a}, state: $s, isCrossRepository: $c, url: $u, title: "Fix it", body: $body}' >"$fake/pr-view.json"
 }
 pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12
 check "my open PR launches on its branch" "pr released-x pr-12 true" "$(preflight_pr 12 '"\(.verdict) \(.branch) \(.agent) \(.mine)"')"
 
 pr_view 13 released-y teammate OPEN false https://github.com/acme/app/pull/13
 check "a teammate's PR launches as not mine" "pr false" "$(preflight_pr 13 '"\(.verdict) \(.mine)"')"
+
+# My PR whose body opens with its work item launches as that work item, so
+# review feedback goes through /implement. Only the first line counts, because
+# the pull-request skill puts the link there and prose below can name others.
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 'Fix the thing.'
+check "my PR without a work item has none" "true null" "$(preflight_pr 12 '"\(.mine) \(.work_item)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'\nQL-223\n\nPlan the backfill.'
+check "my PR naming a QuestLog issue routes to it" "QL-223 QL-223 ql-223" "$(preflight_pr 12 '.work_item | "\(.ref) \(.term) \(.agent)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'https://app.asana.com/1/1206675003684155/project/1214048842830262/task/1214099912345678\r\n\nFix it.'
+check "my PR naming an Asana task routes to it by GID" "1214099912345678 asana-345678" "$(preflight_pr 12 '.work_item | "\(.term) \(.agent)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Fix it for QL-223.\n\nQL-223'
+check "a work item named below the first line does not route" "null" "$(preflight_pr 12 .work_item)"
+pr_view 13 released-y teammate OPEN false https://github.com/acme/app/pull/13 'QL-223'
+check "a teammate's PR never routes to a work item" "null" "$(preflight_pr 13 .work_item)"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12
 
 pr_view 14 feature-a me OPEN false https://github.com/acme/app/pull/14
 check "a PR whose branch has a worktree is skipped" "skip" "$(preflight_pr 14 .verdict)"

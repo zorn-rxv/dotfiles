@@ -35,7 +35,14 @@
 #
 # With --pr, the row is a PR row: a pull request, not a work item. Its verdict
 # is "pr", "skip", or "refuse". The output adds number, agent (pr-<number>),
-# title, author, and mine, which is true when the gh user is the author:
+# title, author, mine, which is true when the gh user is the author, and
+# work_item. work_item is null unless the PR is mine and its body's first
+# line names a work item, as the pull-request skill writes it: a QuestLog ID
+# such as QL-90, or an Asana task URL. Then it is {ref, term, agent}: ref for
+# /implement, term to search PR bodies with (the ID, or the task's GID, the
+# last number in its URL), and the work item's agent name. Dispatch launches
+# such a PR as its work item, so review feedback goes through /implement.
+# The verdicts:
 #   refuse  the PR belongs to another repo, is not open, or comes from a fork
 #   skip    its worktree exists here, its local branch has commits origin
 #           lacks, or its agent is already live
@@ -77,7 +84,7 @@ jq -e '.result.agents | type == "array"' <<<"$agents_json" >/dev/null
 agent_live() { jq -e --arg a "$1" 'any(.result.agents[]; .name == $a)' <<<"$agents_json" >/dev/null; }
 
 if [ -n "$pr_ref" ]; then
-  pr="$(gh pr view "$pr_ref" --json number,url,state,headRefName,isCrossRepository,title,author)"
+  pr="$(gh pr view "$pr_ref" --json number,url,state,headRefName,isCrossRepository,title,author,body)"
   me="$(gh api user | jq -r .login)"
   repo="$(gh repo view --json nameWithOwner | jq -r .nameWithOwner)"
   number="$(jq -r .number <<<"$pr")"
@@ -113,7 +120,15 @@ if [ -n "$pr_ref" ]; then
       reason: (if $reason == "" then null else $reason end),
       branch: $pr.headRefName, number: $pr.number, agent: $agent,
       mine: ($pr.author.login == $me), title: $pr.title, author: $pr.author.login,
-      fast_forward: $ff}'
+      fast_forward: $ff,
+      work_item: (
+        ([($pr.body // "") | splits("\r?\n") | gsub("^\\s+|\\s+$"; "") | select(. != "")] | first // "") as $line
+        | if $pr.author.login != $me then null
+          elif ($line | test("^QL-[0-9]+$")) then {ref: $line, term: $line, agent: ($line | ascii_downcase)}
+          elif ($line | test("^https://app\\.asana\\.com/\\S+$")) then
+            ([$line | scan("[0-9]{6,}")] | last) as $gid
+            | if $gid == null then null else {ref: $line, term: $gid, agent: ("asana-" + $gid[-6:])} end
+          else null end)}'
   exit 0
 fi
 

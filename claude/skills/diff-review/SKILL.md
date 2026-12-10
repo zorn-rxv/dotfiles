@@ -18,7 +18,7 @@ Multi-axis review of the diff between `HEAD` and a fixed point the user supplies
 - **Prose** — are the comments and docs grammatical, and does every function doc and inline comment earn its length?
 - **Tests** — whenever the diff touches code: do the tests flake, do they observe the new behavior, and do they cost more than the behavior needs?
 - **Database** — only when the diff touches the DB: are migrations safe to deploy and to roll back, are dependent writes transactional, and do queries scale?
-- **Multi-user** — only when the diff touches a write path: if two people act on the same resource at once, does the stored row decide, and does the losing tab recover?
+- **Multi-user** — only when the diff touches a write path: if two people, or a person and a background job, act on the same resource at once, does the stored row decide, and does the losing tab recover?
 
 The first three always run. Tests runs whenever the diff touches code. Database runs only when the diff shows database signals, and Multi-user only when it shows a write path, since most changes touch neither. The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
 
@@ -134,7 +134,7 @@ You are done with this step once you have decided the axis runs or is skipped, a
 
 ### 7. Decide whether the Multi-user axis runs
 
-Scan the diff for a **write path** — `Repo.insert`, `Repo.update`, `Repo.delete`, `Repo.update_all`, `Ecto.Multi`, a changeset applied to a stored record, raw SQL that writes, the equivalent write call on another stack, or any LiveView `handle_event` or controller action. A read-only diff skips the axis; note this in the final report. If a write path appears, the Multi-user sub-agent runs in step 8, and its baseline comes from `reference/multi-user-baseline.md` — read that file and paste it into the sub-agent prompt, since the sub-agent has no other access to it. The reasoning behind the axis is in [zorn/dotfiles ADR 0007](https://github.com/zorn/dotfiles/blob/main/docs/adr/0007-multi-user-review-axis.md).
+Scan the diff for a **write path** — `Repo.insert`, `Repo.update`, `Repo.delete`, `Repo.update_all`, `Ecto.Multi`, a changeset applied to a stored record, raw SQL that writes, the equivalent write call on another stack, any LiveView `handle_event` or controller action, or a background job's enqueue or uniqueness options. A read-only diff skips the axis; note this in the final report. If a write path appears, the Multi-user sub-agent runs in step 8, and its baseline comes from `reference/multi-user-baseline.md` — read that file and paste it into the sub-agent prompt, since the sub-agent has no other access to it. The reasoning behind the axis is in [zorn/dotfiles ADR 0007](https://github.com/zorn/dotfiles/blob/main/docs/adr/0007-multi-user-review-axis.md).
 
 You are done with this step once you have decided the axis runs or is skipped, and — if it runs — have the baseline text in hand to paste.
 
@@ -205,10 +205,10 @@ The contract covers the numbering, the recommendation, and silence-as-agreement.
 
 - **🟡 Weigh is not the default.** Reaching for it on everything hands the review back rather than doing it; use it only for a genuine coin flip. Unanswered, a Weigh defaults to Keep — silence leaves the code as-is, the reversible choice.
 - **List the findings you would ⚪ Keep.** Dropping one you disagree with silently hides that the axis looked at all; Keep with a reason is the honest form.
-- **Keep a race only when the code records the outcome as a choice.** A Multi-user finding that names a real interleaving gets 🔴 Fix, even when the window is short or the fix needs a lock. A short window still opens on every request. A lock taken in the order the code's other locks use cannot deadlock against them. Keep is right only when a comment or a documented standard records the outcome as deliberate, such as last-write-wins.
+- **Keep a race only when a comment or a documented standard records the outcome as a choice, such as last-write-wins.** Otherwise a Multi-user finding that names a real interleaving gets 🔴 Fix, even when the window is short or the fix needs a lock. A short window still opens on every request. A lock that follows the code's existing lock order cannot deadlock.
 - **Then act on exactly what came back.** A reply of "2 keep, 5 let's talk" means fixing the rest without re-asking.
 
-End with one line per axis: how many findings, and how many are recommended 🔴 Fix. An axis that did not run gets a line here too, in place of the count — `Spec — skipped, no spec`, `Tests — skipped, no code changes`, `Database — skipped, no database changes`, or `Multi-user — skipped, no write paths` — so a skip is visible without an empty heading above the fold. The Standards line also says when the LiveView state baseline was not attached, as `Standards — N findings, M 🔴 Fix; LiveView state not attached, no LiveView modules`. No cross-axis winner — that is the reranking the separation exists to prevent. Close the footer with `Correctness — only races between users are checked here; run /code-review`, so the reader is told where the rest of that check lives rather than left to assume it ran.
+End with one line per axis: how many findings, and how many are recommended 🔴 Fix. An axis that did not run gets a line here too, in place of the count — `Spec — skipped, no spec`, `Tests — skipped, no code changes`, `Database — skipped, no database changes`, or `Multi-user — skipped, no write paths` — so a skip is visible without an empty heading above the fold. The Standards line also says when the LiveView state baseline was not attached, as `Standards — N findings, M 🔴 Fix; LiveView state not attached, no LiveView modules`. No cross-axis winner — that is the reranking the separation exists to prevent. Close the footer with `Correctness — only races are checked here; run /code-review`, so the reader is told where the rest of that check lives rather than left to assume it ran.
 
 ## Why separate the axes
 

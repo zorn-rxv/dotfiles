@@ -1,5 +1,7 @@
 # Re-Review the Fix Commits
 
+> **Extended by [ADR 0007](0007-races-in-the-fix-re-review.md)** — when the fix range shows a write path, the re-review also applies `diff-review`'s Multi-user axis to it.
+
 `/implement` reviews a change twice before its pull request opens, with `diff-review` and then `/code-review high`, but human reviewers still found real bugs afterward. We added a fresh-context re-review of only the commits that fixed the first reviews' findings, and an escaped-defect log that grows a checklist from what reviewers catch later. We did not run `/code-review` a second time over the whole branch. The evidence showed that the bugs got through in the fix commits and in recurring blind spots, and a repeat of the same reviewer over the same diff would likely repeat the same blind spots.
 
 ## Consequences & Tradeoffs

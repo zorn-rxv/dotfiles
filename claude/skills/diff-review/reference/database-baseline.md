@@ -30,7 +30,7 @@ Always applies, even when the migration-safety deferral above skips that concern
 
 ## Transaction consistency
 
-Leave races between users to the Multi-user axis. This concern covers concurrent writes from jobs and processes.
+Leave races between two people, or between a person and a background job, to the Multi-user axis. This concern covers concurrent writes between jobs or processes.
 
 - Read-modify-write without a lock in a job or process — an Oban worker or GenServer reads a value, changes it in Elixir, and writes it back, so a concurrent writer's change is lost. → `lock: "FOR UPDATE"`, or an atomic `update_all`.
 - Dependent writes with no transaction — a mid-sequence failure leaves partial state. → wrap in `Ecto.Multi` / `Repo.transaction`.

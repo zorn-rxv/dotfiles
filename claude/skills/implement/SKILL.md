@@ -94,11 +94,17 @@ Write the body to a file and pass it with `$(cat …)` — an inline body loses 
 
 A reply is a sentence or two saying what you did or why you did not. "Fixed in `<sha>`" is complete; so is a declined finding with its reason. An unanswered thread reads as one you missed.
 
+**Log the escapes.** An escape is a comment that finds a real problem the step 4 review could have caught from the diff and the repo alone. A finding that needed outside context, such as product intent, an unwritten team preference, or production data, is not an escape, and neither is a nit. The log turns each review a person gives into a lesson for the pre-PR review, so the same kind of miss does not reach a person twice.
+
+Add one line per escape to `~/QuestLog/_escapes/<repo>/log.md`, in the format the file states, where `<repo>` is the repo's directory name. Mark the line `fix-commit` when the code under the comment came from a commit that fixed an earlier review finding, because those commits are where most catchable bugs got through. When the repo has no log yet, create one with the same three parts as an existing log: the definition, a Patterns table, and an Entries list. The log lives outside the repo because it records the author's misses and paraphrases a teammate's comments.
+
+When the escape matches a pattern in the table, add the PR to that pattern's row, or start a new row. On a pattern's second occurrence, propose a checklist line for it to the user. A general bug pattern goes into `diff-review`, worded generically, because dotfiles is public. A convention of one repo goes into that repo's `AGENTS.md`. Fill in the pattern's "Graduated to" column only after the user agrees. Then commit the log with `elixir ~/QuestLog/ql.exs sync`.
+
 ## 7. Done
 
 The work is done when checks are green, the branch is pushed, and every review thread that has arrived has a reply. While the PR is still a draft, say so, and say that `gh pr ready <n>` asks for peer review.
 
-Report which comments you applied and which you declined. A summary listing only the fixes hides the judgment calls, and those are the ones worth the user's attention.
+Report which comments you applied and which you declined, and which ones you logged as escapes. A summary listing only the fixes hides the judgment calls, and those are the ones worth the user's attention.
 
 Say what the change needs beyond merging — a re-link, a reload, a restart, or a doc that now describes it wrongly — or that it needs nothing. The user should not have to ask.
 

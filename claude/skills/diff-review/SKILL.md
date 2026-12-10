@@ -179,7 +179,7 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 
 - The full diff command and commit list.
 - The **multi-user baseline from step 7** pasted in full — the sub-agent has no other access to it.
-- The brief: "Report a flat list of findings, nothing else — no preamble, no summary. One finding per entry, each on its own line as `<file>:<line or -> | <claim in one line> | <server|ui|test> | <the hunk it turns on, at most two lines>`. Each `server` and `ui` claim names the second user and what they do between the first user's read and write. Read the callers of a changed context function, and the context functions a changed LiveView calls, even where they sit outside the diff — a conflict error added on one side is a crash on the other. Every finding is a judgment call, and a documented repo standard overrides the baseline. Return nothing if you find nothing."
+- The brief: "Report a flat list of findings, nothing else — no preamble, no summary. One finding per entry, each on its own line as `<file>:<line or -> | <claim in one line> | <server|ui|test> | <the hunk it turns on, at most two lines>`. Each `server` and `ui` claim names the second actor, a person or a background job, and what it does between the first actor's read and write. Read the callers of a changed context function, and the context functions a changed LiveView calls, even where they sit outside the diff — a conflict error added on one side is a crash on the other. Every finding is a judgment call, and a documented repo standard overrides the baseline. Return nothing if you find nothing."
 
 ### 9. Present the findings as a decision list
 
@@ -201,10 +201,11 @@ Each item is exactly this shape:
    <two lines of evidence at most: the hunk, or the spec line it misses>
 ```
 
-The contract covers the numbering, the recommendation, and silence-as-agreement. Three things it does not cover, specific to a review:
+The contract covers the numbering, the recommendation, and silence-as-agreement. Four things it does not cover, specific to a review:
 
 - **🟡 Weigh is not the default.** Reaching for it on everything hands the review back rather than doing it; use it only for a genuine coin flip. Unanswered, a Weigh defaults to Keep — silence leaves the code as-is, the reversible choice.
 - **List the findings you would ⚪ Keep.** Dropping one you disagree with silently hides that the axis looked at all; Keep with a reason is the honest form.
+- **Keep a race only when the code records the outcome as a choice.** A Multi-user finding that names a real interleaving gets 🔴 Fix, even when the window is short or the fix needs a lock. A short window still opens on every request. A lock taken in the order the code's other locks use cannot deadlock against them. Keep is right only when a comment or a documented standard records the outcome as deliberate, such as last-write-wins.
 - **Then act on exactly what came back.** A reply of "2 keep, 5 let's talk" means fixing the rest without re-asking.
 
 End with one line per axis: how many findings, and how many are recommended 🔴 Fix. An axis that did not run gets a line here too, in place of the count — `Spec — skipped, no spec`, `Tests — skipped, no code changes`, `Database — skipped, no database changes`, or `Multi-user — skipped, no write paths` — so a skip is visible without an empty heading above the fold. The Standards line also says when the LiveView state baseline was not attached, as `Standards — N findings, M 🔴 Fix; LiveView state not attached, no LiveView modules`. No cross-axis winner — that is the reranking the separation exists to prevent. Close the footer with `Correctness — only races between users are checked here; run /code-review`, so the reader is told where the rest of that check lives rather than left to assume it ran.

@@ -16,7 +16,8 @@
 #   branch      the worktree's branch
 #   path        the worktree's path
 #   head        the worktree's HEAD commit, or null when its directory is gone
-#   agents      [{name, status}] for every Herdr agent whose cwd is inside it
+#   agents      [{name, status}] for every Herdr agent in its Herdr workspace
+#               or with a cwd inside it. name is null for an unnamed agent.
 #   pr          {number, state, holds_head} or null. The open PR, else one
 #               that holds HEAD: its head is HEAD or a descendant of it. A
 #               merged PR that does not hold HEAD belongs to an earlier branch
@@ -51,14 +52,22 @@ while IFS=$'\t' read -r path branch; do
   [ -n "$path" ] || continue
   [ -z "$only" ] || [ "$branch" = "$only" ] || continue
 
-  workspace="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p)][0]' <<<"$workspaces_json")"
-  label="$(jq '.label // null' <<<"$workspace")"
-  workspace_id="$(jq '.workspace_id // null' <<<"$workspace")"
+  # A removal that failed to close its workspace can leave a second one at this
+  # path. The pre-remove hook closes every one, so match agents in each. The
+  # row reports the first.
+  workspaces="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p)]' <<<"$workspaces_json")"
+  label="$(jq '.[0].label // null' <<<"$workspaces")"
+  workspace_id="$(jq '.[0].workspace_id // null' <<<"$workspaces")"
+  workspace_ids="$(jq '[.[].workspace_id // empty]' <<<"$workspaces")"
 
-  # Match on a path boundary, so /repo.feature-a does not claim /repo.feature-ab's
-  # agent. Herdr can report a null cwd, and startswith fails on null.
-  agents="$(jq --arg p "$path" '[.result.agents[]
-      | select((.cwd // "") as $c | $c == $p or ($c | startswith($p + "/")))
+  # Removal closes the workspace and kills every pane in it, wherever the pane's
+  # cwd points. It also deletes the directory under an agent in another
+  # workspace. Match the cwd on a path boundary, so /repo.feature-a does not
+  # claim /repo.feature-ab's agent. startswith fails on Herdr's null cwd. The
+  # id list holds no null, so an agent with a null workspace_id never matches.
+  agents="$(jq --arg p "$path" --argjson ids "$workspace_ids" '[.result.agents[]
+      | select((.workspace_id as $w | any($ids[]; . == $w))
+          or ((.cwd // "") as $c | $c == $p or ($c | startswith($p + "/"))))
       | {name, status: .agent_status}]' <<<"$agents_json")"
 
   # git still lists a directory deleted without `git worktree prune`. git -C

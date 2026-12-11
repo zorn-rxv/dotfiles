@@ -33,20 +33,21 @@ Always applies, even when the migration-safety deferral above skips that concern
 Always applies, even when the migration-safety deferral above skips that concern. Removing or renaming a value in an allowed list leaves every stored row that holds the value in place, and no migration tool checks for it. The signal is a value removed from a `validate_inclusion` list, an `Ecto.Enum` `values:`, an `in` guard over a literal list, a module attribute used in any of those, a check constraint, a Postgres enum type, or the equivalent on another stack. A rename counts, because it removes the old value. Skip a list whose field is never stored, such as a filter, a params schema, or a form-only embedded schema.
 
 - Load crash — an `Ecto.Enum` field cannot load a value that is missing from `values:`, so every query that loads the row raises.
+- Clause crash — a function head guarded by the list, with no fallback clause, raises `FunctionClauseError` for every row that holds the value.
 - Display — a label lookup that falls back to the raw value shows it in lists, profiles, and audit history. Audit history keeps the value forever, even after every live row is migrated off the value.
 - Permissions — a predicate that matched the value now matches nothing, so an account that holds the value silently drops below the lowest remaining tier.
 - Filters and pickers — a filter parsed against the allowed list can no longer select the rows that still hold the value.
-- Edits — the next changeset that validates the field rejects the row, so nobody can save the record without also changing that field.
-- Failed migration — narrowing a check constraint or a Postgres enum type checks the existing rows, so the migration aborts mid-deploy while any row holds the value.
+- Edits — an edit form whose picker no longer offers the value submits a different one, so saving the record silently changes the field.
+- Failed migration — narrowing a validated check constraint or a Postgres enum type checks the existing rows, so the migration aborts mid-deploy while any row holds the value. A constraint added `NOT VALID` lets the migration pass, and the next update to such a row fails at the database instead.
 - Rolling deploys — a data migration that runs at deploy start misses the rows that old nodes write during the rollout, because the old nodes still accept the value.
 
 The default fix for all of them is a staged removal across three deploys. It adapts the "Removing a column" and "Renaming a column" recipes in [Safe Ecto Migrations](https://fly.io/phoenix-files/migration-recipes/), which cover columns, not values:
 
-1. Stop new writes. Reject a new assignment of the value in every changeset, and take it out of pickers. Keep it in the allowed list with its label, so a row that already holds it still loads and saves. For a rename, also add the new value and its label.
+1. Stop new writes. Reject a new assignment of the value on every write path: changesets, `insert_all` and `update_all`, raw SQL, and seeds. Take it out of pickers. Keep it in the allowed list with its label, so a row that already holds it still loads and saves. For a rename, add the new value and its label in a deploy of their own before this stage, so every node can load the new value before any node writes it.
 2. Migrate the stored rows.
 3. Remove the value from the allowed list. Keep its label wherever audit history stores the value.
 
-The alternative is an accepted risk: the spec, a commit message, or the PR body records an aggregate count of the rows that hold the value, and the decision to accept that risk. An `Ecto.Enum` has no accepted risk. Old nodes still write the value during the rollout, even when the count is zero, and a load crash is not acceptable at any scale. When the diff is the third stage, the spec, a commit message, or the PR body links the earlier stage that migrated the rows instead.
+The alternative is an accepted risk: the spec, a commit message, or the PR body records an aggregate count of the rows that hold the value, and the decision to accept that risk. A crash, from an `Ecto.Enum` or a guard with no fallback clause, has no accepted risk. Old nodes still write the value during the rollout, even when the count is zero, and a crash is not acceptable at any scale. When the diff is the third stage, the spec, a commit message, or the PR body links the earlier stage that migrated the rows instead.
 
 ## Transaction consistency
 

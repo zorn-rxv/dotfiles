@@ -52,12 +52,13 @@ while IFS=$'\t' read -r path branch; do
   [ -n "$path" ] || continue
   [ -z "$only" ] || [ "$branch" = "$only" ] || continue
 
-  workspace="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p)][0]' <<<"$workspaces_json")"
-  label="$(jq '.label // null' <<<"$workspace")"
-  workspace_id="$(jq '.workspace_id // null' <<<"$workspace")"
   # A removal that failed to close its workspace can leave a second one at this
-  # path. The pre-remove hook closes every one, so match agents in each.
-  workspace_ids="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p) | .workspace_id // empty]' <<<"$workspaces_json")"
+  # path. The pre-remove hook closes every one, so match agents in each. The
+  # row reports the first.
+  workspaces="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p)]' <<<"$workspaces_json")"
+  label="$(jq '.[0].label // null' <<<"$workspaces")"
+  workspace_id="$(jq '.[0].workspace_id // null' <<<"$workspaces")"
+  workspace_ids="$(jq '[.[].workspace_id // empty]' <<<"$workspaces")"
 
   # Removal closes the workspace and kills every pane in it, wherever the pane's
   # cwd points. It also deletes the directory under an agent in another

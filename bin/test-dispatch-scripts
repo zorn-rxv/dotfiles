@@ -211,10 +211,14 @@ check "a missing worktree directory is reported" "worktree directory missing" \
 echo "{\"result\":{\"agents\":[{\"name\":\"ql-4\",\"agent_status\":\"working\",\"cwd\":\"$gone\"}]}}" >"$fake/agents.json"
 check "a missing worktree directory still lists its agents" "working" \
   "$(status '.[] | select(.branch == "gone") | .agents[0].status')"
-# The gone row has no workspace, so a null workspace_id must not match it.
+# A workspace with no id must not match an agent with no id.
+cp "$fake/workspaces.json" "$fake/workspaces.bak"
+jq --arg g "$gone" '.result.workspaces += [{label: "gone", worktree: {checkout_path: $g}}]' \
+  "$fake/workspaces.bak" >"$fake/workspaces.json"
 echo '{"result":{"agents":[{"name":"ql-8","agent_status":"working","cwd":"/elsewhere","workspace_id":null}]}}' >"$fake/agents.json"
-check "a worktree with no workspace does not claim an agent with none" "[]" \
+check "a workspace with no id does not claim an agent with none" "[]" \
   "$(status '.[] | select(.branch == "gone") | .agents | tostring')"
+mv "$fake/workspaces.bak" "$fake/workspaces.json"
 echo '{"result":{"agents":[]}}' >"$fake/agents.json"
 check "a missing worktree directory leaves the other rows" "feature-a" \
   "$(status '.[] | select(.branch == "feature-a") | .branch')"

@@ -142,6 +142,15 @@ echo "{\"result\":{\"agents\":[{\"name\":\"ql-1\",\"agent_status\":\"blocked\",\
 check "a blocked agent inside the worktree stops release" "agent is not idle" "$(status '.[0].releasable')"
 echo "{\"result\":{\"agents\":[{\"name\":\"ql-2\",\"agent_status\":\"working\",\"cwd\":\"${wt_path}b\"}]}}" >"$fake/agents.json"
 check "an agent in a sibling path does not count" "yes" "$(status '.[0].releasable')"
+# Removal closes the worktree's Herdr workspace and kills every pane in it, so
+# an agent there counts wherever its cwd points.
+echo '{"result":{"agents":[{"name":"ql-5","agent_status":"working","cwd":"/elsewhere","workspace_id":"w7"}]}}' >"$fake/agents.json"
+check "an agent in the worktree's workspace stops release" "agent is not idle" "$(status '.[0].releasable')"
+echo '{"result":{"agents":[{"name":null,"agent_status":"idle","cwd":null,"workspace_id":"w7"}]}}' >"$fake/agents.json"
+check "an agent with no cwd in the worktree's workspace is listed" "idle" "$(status '.[0].agents[0].status')"
+# Removal deletes the directory under an agent in another workspace too.
+echo "{\"result\":{\"agents\":[{\"name\":\"ql-6\",\"agent_status\":\"working\",\"cwd\":\"$wt_path\",\"workspace_id\":\"w9\"}]}}" >"$fake/agents.json"
+check "an agent in another workspace with its cwd here stops release" "agent is not idle" "$(status '.[0].releasable')"
 echo '{"result":{"agents":[]}}' >"$fake/agents.json"
 
 echo '[{"number":3,"state":"MERGED","headRefOid":"0000000"}]' >"$fake/prs-feature-a.json"

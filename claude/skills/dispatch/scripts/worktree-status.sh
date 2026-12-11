@@ -16,7 +16,8 @@
 #   branch      the worktree's branch
 #   path        the worktree's path
 #   head        the worktree's HEAD commit, or null when its directory is gone
-#   agents      [{name, status}] for every Herdr agent whose cwd is inside it
+#   agents      [{name, status}] for every Herdr agent in its workspace or
+#               whose cwd is inside it. name is null for an unnamed agent.
 #   pr          {number, state, holds_head} or null. The open PR, else one
 #               that holds HEAD: its head is HEAD or a descendant of it. A
 #               merged PR that does not hold HEAD belongs to an earlier branch
@@ -55,10 +56,15 @@ while IFS=$'\t' read -r path branch; do
   label="$(jq '.label // null' <<<"$workspace")"
   workspace_id="$(jq '.workspace_id // null' <<<"$workspace")"
 
-  # Match on a path boundary, so /repo.feature-a does not claim /repo.feature-ab's
-  # agent. Herdr can report a null cwd, and startswith fails on null.
-  agents="$(jq --arg p "$path" '[.result.agents[]
-      | select((.cwd // "") as $c | $c == $p or ($c | startswith($p + "/")))
+  # An agent belongs here when it runs in the worktree's Herdr workspace or its
+  # cwd is inside the worktree. Removal closes the workspace and kills every
+  # pane in it, whatever its cwd, and deletes the directory under an agent in
+  # another workspace. Match the cwd on a path boundary, so /repo.feature-a
+  # does not claim /repo.feature-ab's agent. Herdr can report a null cwd, and
+  # startswith fails on null.
+  agents="$(jq --arg p "$path" --argjson ws "$workspace_id" '[.result.agents[]
+      | select(($ws != null and .workspace_id == $ws)
+          or ((.cwd // "") as $c | $c == $p or ($c | startswith($p + "/"))))
       | {name, status: .agent_status}]' <<<"$agents_json")"
 
   # git still lists a directory deleted without `git worktree prune`. git -C

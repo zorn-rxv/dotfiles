@@ -90,7 +90,7 @@ A **work item** is an Asana task, named by its URL, or a QuestLog issue, named b
 
    When `mine` is false, add "Do not commit or push." to the prompt. The branch belongs to a teammate.
 
-Run `scripts/worktree-status.sh` once. Launch is done when, for each launched work item and PR row, the script's output holds a worktree on its branch whose `agents` field names its agent. The script lists an agent only under the worktree that holds its `cwd`, so a name in that field shows the agent runs there. Report the full Status table from the same output. One call then both verifies the launch and builds the report.
+Run `scripts/worktree-status.sh` once. Launch is done when, for each launched work item and PR row, the script's output holds a worktree on its branch whose `agents` field names its agent. The script lists an agent under a worktree only when the agent runs in that worktree's Herdr workspace or its `cwd` is inside the worktree, so a name in that field shows the agent runs there. Report the full Status table from the same output. One call then both verifies the launch and builds the report.
 
 ## Status
 
@@ -100,7 +100,7 @@ Build the table once for each request, and do not poll. Run [`scripts/worktree-s
 | --- | --- |
 | Label | `label` |
 | Branch | `branch` |
-| Agent | `agents`, named with their status; the agent name identifies the work item or pull request; "none" when empty |
+| Agent | `agents`, named with their status; the agent name identifies the work item or pull request; "unnamed" for an agent with no name, such as a pane the user opened; "none" when empty |
 | Pull request | `pr`, or "none" |
 | Checks | `checks`, the counts by bucket, when a pull request exists; "unavailable" when the lookup failed |
 | Releasable | `releasable` |
@@ -117,7 +117,7 @@ Release removes a worktree whose work is safe on GitHub, so the user can move on
 
    - **A pull request holds its work:** a pull request for its branch, in any state, has a `headRefOid` that equals the worktree's `HEAD` or descends from it. That proves GitHub has every commit. [ADR 0005](https://github.com/zorn-rxv/dotfiles/blob/main/docs/adr/0005-release-allows-a-stale-head.md) records why a pull request that has moved on still counts.
    - **Its tree is clean:** `git -C <path> status --porcelain` prints nothing.
-   - **Its agent is idle:** every agent whose `cwd` is in the worktree is `idle` or `done`. Herdr reports `unknown` when it cannot tell, often on a fresh pane, so `unknown` and any other status count as not idle. Removal kills the agent, along with any question it is waiting on.
+   - **Its agent is idle:** every agent in the row's `agents` is `idle` or `done`. That field holds each agent in the worktree's Herdr workspace and each agent whose `cwd` is inside the worktree. Herdr reports `unknown` when it cannot tell, often on a fresh pane, so `unknown` and any other status count as not idle. Removal kills the agent, along with any question it is waiting on.
 
    `scripts/worktree-status.sh <branch>` applies all three, and its `releasable` field is `yes` or the first reason that fails. Leave any worktree that fails a check, and report the reason. Never push, commit, or stash to make one pass, and never pass `-f`. Those choices are the user's.
 

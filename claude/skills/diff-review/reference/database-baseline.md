@@ -2,7 +2,7 @@
 
 Ecto/Postgres-first. The concern *names* — N+1, unbounded query, missing index, missing transaction — transfer off Ecto even where the specific *fix* does not.
 
-Five concerns, each keyed to a signal in the diff: migration files trigger migration safety and migration reversibility; query and `Repo.` code trigger transaction consistency and query performance; a value removed from an allowed list triggers the retired-value concern.
+Each concern is keyed to a signal in the diff: migration files trigger migration safety and migration reversibility; query and `Repo.` code trigger transaction consistency and query performance; a value removed from an allowed list triggers the retired-value concern.
 
 ## Migration safety
 

@@ -4,6 +4,7 @@
     "pr": "",
     "sessionUrl": false
   },
+  "cleanupPeriodDays": 365,
   "permissions": {
     "allow": [
       "WebFetch(domain:hexdocs.pm)",

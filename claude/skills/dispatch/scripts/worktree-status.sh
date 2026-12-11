@@ -55,15 +55,17 @@ while IFS=$'\t' read -r path branch; do
   workspace="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p)][0]' <<<"$workspaces_json")"
   label="$(jq '.label // null' <<<"$workspace")"
   workspace_id="$(jq '.workspace_id // null' <<<"$workspace")"
+  # A removal that failed to close its workspace can leave a second one at this
+  # path. The pre-remove hook closes every one, so match agents in each.
+  workspace_ids="$(jq --arg p "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $p) | .workspace_id // empty]' <<<"$workspaces_json")"
 
   # Removal closes the workspace and kills every pane in it, wherever the pane's
   # cwd points. It also deletes the directory under an agent in another
   # workspace. Match the cwd on a path boundary, so /repo.feature-a does not
-  # claim /repo.feature-ab's agent. startswith fails on Herdr's null cwd. A
-  # worktree with no workspace must not claim every agent whose workspace_id
-  # is null.
-  agents="$(jq --arg p "$path" --argjson ws "$workspace_id" '[.result.agents[]
-      | select(($ws != null and .workspace_id == $ws)
+  # claim /repo.feature-ab's agent. startswith fails on Herdr's null cwd. The
+  # id list holds no null, so an agent with a null workspace_id never matches.
+  agents="$(jq --arg p "$path" --argjson ids "$workspace_ids" '[.result.agents[]
+      | select((.workspace_id as $w | any($ids[]; . == $w))
           or ((.cwd // "") as $c | $c == $p or ($c | startswith($p + "/"))))
       | {name, status: .agent_status}]' <<<"$agents_json")"
 

@@ -150,6 +150,12 @@ check "an agent with no cwd in the worktree's workspace is listed" "null idle" \
   "$(status '.[0].agents[0] | "\(.name) \(.status)"')"
 echo '{"result":{"agents":[{"name":"ql-7","agent_status":"working","cwd":"/elsewhere","workspace_id":"w9"}]}}' >"$fake/agents.json"
 check "an agent in another workspace with its cwd elsewhere does not count" "yes" "$(status '.[0].releasable')"
+# A removal that fails to close its workspace leaves a second one at the same
+# path after a re-create. The pre-remove hook closes both.
+echo "{\"result\":{\"workspaces\":[{\"label\":\"feature a\",\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$wt_path\"}},{\"label\":\"feature a\",\"workspace_id\":\"w8\",\"worktree\":{\"checkout_path\":\"$wt_path\"}}]}}" >"$fake/workspaces.json"
+echo '{"result":{"agents":[{"name":"ql-9","agent_status":"working","cwd":"/elsewhere","workspace_id":"w8"}]}}' >"$fake/agents.json"
+check "an agent in a second workspace at the path stops release" "agent is not idle" "$(status '.[0].releasable')"
+echo "{\"result\":{\"workspaces\":[{\"label\":\"feature a\",\"workspace_id\":\"w7\",\"worktree\":{\"checkout_path\":\"$wt_path\"}}]}}" >"$fake/workspaces.json"
 # Removal deletes the directory under an agent in another workspace too.
 echo "{\"result\":{\"agents\":[{\"name\":\"ql-6\",\"agent_status\":\"working\",\"cwd\":\"$wt_path\",\"workspace_id\":\"w9\"}]}}" >"$fake/agents.json"
 check "an agent in another workspace with its cwd here stops release" "agent is not idle" "$(status '.[0].releasable')"

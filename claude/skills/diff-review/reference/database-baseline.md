@@ -2,7 +2,7 @@
 
 Ecto/Postgres-first. The concern *names* — N+1, unbounded query, missing index, missing transaction — transfer off Ecto even where the specific *fix* does not.
 
-Four concerns, each keyed to a signal in the diff: migration files trigger migration safety and migration reversibility; query and `Repo.` code trigger transaction consistency and query performance.
+Five concerns, each keyed to a signal in the diff: migration files trigger migration safety and migration reversibility; query and `Repo.` code trigger transaction consistency and query performance; a value removed from an allowed list triggers retired value.
 
 ## Migration safety
 
@@ -27,6 +27,25 @@ Always applies, even when the migration-safety deferral above skips that concern
 - `drop table` or `drop_if_exists` inside `change` — the table's definition is gone, so nothing can recreate it. → `up` and `down`, with `down` recreating the table.
 - `up` with a `down` that does not undo all of it — the rollback runs but leaves a column, index, or constraint behind. → make `down` the exact mirror of `up`.
 - An irreversible migration with no explicit `down` — a rollback fails with Ecto's generic error, or silently does nothing. → when the change truly cannot be undone, such as dropping a column that holds data, write a `down` that raises `Ecto.MigrationError` with the reason.
+
+## Retired value
+
+Always applies, even when the migration-safety deferral above skips that concern. Removing or renaming a value in an allowed list leaves every stored row that holds the value in place, and no migration tool checks for it. The signal is a value removed from a `validate_inclusion` list, an `Ecto.Enum` `values:`, a module attribute used in either one or in an `in` guard, a check constraint, or a Postgres enum type. A rename counts, because it retires the old value. Read beyond the diff: grep for the retired value and for every reader of the list.
+
+- Load crash — an `Ecto.Enum` field cannot load a value that is missing from `values:`, so every query that loads the row raises.
+- Display — a label lookup that falls back to the raw value shows it in lists, profiles, and audit history. Audit history keeps the value forever, even after every live row moves.
+- Permissions — a predicate that matched the value now matches nothing, so the account silently drops below the lowest remaining tier.
+- Filters and pickers — a filter parsed against the allowed list can no longer select the rows that still hold the value.
+- Edits — the next changeset that validates the field rejects the row, so nobody can save the record without also changing that field.
+- Rolling deploys — a data migration that runs at deploy start misses the rows that old nodes write during the rollout, because the old nodes still accept the value.
+
+The default fix for all of them is a staged removal across three deploys. It adapts the "Removing a column" and "Renaming a column" recipes in [Safe Ecto Migrations](https://fly.io/phoenix-files/migration-recipes/), which cover columns, not values:
+
+1. Stop new writes. Take the value out of pickers and the create path, but keep it in the allowed list with its label.
+2. Migrate the stored rows.
+3. Remove the value from the allowed list. Keep its label wherever audit history stores the value, because audit rows keep it forever.
+
+The alternative is an accepted risk: the spec, a commit, or the PR records an aggregate count of the rows that hold the value, and the decision to accept them. When the diff is the third stage, one of those links the earlier stage that migrated the rows.
 
 ## Transaction consistency
 

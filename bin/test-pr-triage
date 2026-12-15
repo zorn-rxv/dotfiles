@@ -16,7 +16,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -44,12 +43,6 @@ T0 = "2026-12-01T10:00:00Z"
 def at(hour):
     """A timestamp on the fixed test day, so ordering is easy to read."""
     return f"2026-12-01T{hour:02d}:00:00Z"
-
-
-def minutes_ago(minutes):
-    """A timestamp relative to the real clock, which the script reads as now."""
-    moment = datetime.now(timezone.utc) - timedelta(minutes=minutes)
-    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def user(name):
@@ -83,12 +76,11 @@ def thread(comments, truncated=False, resolved=False):
 
 def pr(number=1, author=ME, review_decision="APPROVED", ci="SUCCESS",
        reviews=(), comments=(), threads=(), draft=False, mergeable="MERGEABLE",
-       truncated=(), earlier_ci=(), head_at=None):
+       truncated=(), earlier_ci=(), merge_state="CLEAN"):
     """An open PR as the GraphQL query returns it.
 
     `ci` is the head commit's rollup state, and `earlier_ci` holds one per
     earlier commit, oldest first. None stands for a commit with no rollup.
-    `head_at` overrides the head commit's date.
     `truncated` names the connections that hit their limit: any of
     reviews, comments, commits, threads.
     """
@@ -98,12 +90,10 @@ def pr(number=1, author=ME, review_decision="APPROVED", ci="SUCCESS",
 
     states = [*earlier_ci, ci]
     commits = [commit(hour + 1, state) for hour, state in enumerate(states)]
-    if head_at:
-        commits[-1]["commit"]["committedDate"] = head_at
     return {
         "number": number, "title": f"PR {number}", "url": f"https://example.test/pull/{number}",
         "isDraft": draft, "createdAt": T0, "updatedAt": T0,
-        "mergeable": mergeable, "reviewDecision": review_decision,
+        "mergeable": mergeable, "mergeStateStatus": merge_state, "reviewDecision": review_decision,
         "baseRefName": "main", "headRefOid": "abc123", "author": user(author),
         "commits": {"totalCount": len(commits), **connection(commits, "commits" in truncated)},
         "reviews": connection(list(reviews), "reviews" in truncated),
@@ -154,24 +144,29 @@ class MergeWhenNoReviewIsRequired(unittest.TestCase):
         record = only_pr(pr(ci=None, reviews=[review("sam", "APPROVED", 2)]))
         self.assertEqual(record["state"], "ready-to-merge")
 
-    def test_head_commit_waiting_for_its_checks_is_not_ready(self):
-        # Right after a push, the new head has no rollup until Actions
-        # registers its checks. The earlier commits show the repo has CI.
-        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], head_at=minutes_ago(1),
-                            reviews=[review("sam", "APPROVED", 5)]))
-        self.assertEqual(record["state"], "waiting-on-review")
-
-    def test_head_commit_that_never_got_checks_is_ready_to_merge(self):
+    def test_head_commit_ci_skipped_is_ready_to_merge(self):
         # A [skip ci] commit, or a docs-only push a paths filter skips,
         # never gets checks, even in a repo with CI.
-        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], head_at=minutes_ago(60),
-                            reviews=[review("sam", "APPROVED", 5)]))
+        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], reviews=[review("sam", "APPROVED", 5)]))
         self.assertEqual(record["state"], "ready-to-merge")
+
+    def test_merge_github_blocks_is_not_offered(self):
+        # A required check that never ran leaves no rollup, but GitHub
+        # still blocks the merge.
+        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], merge_state="BLOCKED",
+                            reviews=[review("sam", "APPROVED", 5)]))
+        self.assertEqual(record["state"], "waiting-on-review")
 
     def test_approval_from_outside_the_team_is_not_enough(self):
         record = only_pr(pr(review_decision=None, reviews=[
             review("drive-by", "APPROVED", 2, association="CONTRIBUTOR")]))
         self.assertEqual(record["state"], "waiting-on-review")
+
+    def test_change_request_from_outside_the_team_does_not_block(self):
+        record = only_pr(pr(review_decision=None, reviews=[
+            review("sam", "APPROVED", 2),
+            review("drive-by", "CHANGES_REQUESTED", 3, association="CONTRIBUTOR")]))
+        self.assertEqual(record["state"], "ready-to-merge")
 
     def test_outside_approval_on_a_teammates_pr_still_needs_review(self):
         record = only_pr(pr(author="sam", review_decision=None, reviews=[

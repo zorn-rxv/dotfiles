@@ -25,14 +25,16 @@ Rules this script encodes, and why:
   approval's "LGTM, nice work" asks nothing of the author. APPROVED and
   DISMISSED bodies go in `review_notes` instead, because one can still name
   a hold on merging, and GitHub dismisses a stale approval after a push.
-- Only approvals from people with write access count, as GitHub counts
-  them, so a drive-by approval from outside the team does not. When the base
-  branch requires no review, one such approval is enough to merge, unless
-  another reviewer's latest review requests changes.
-- A head commit with no checks counts as passing once it is older than
-  CHECKS_GRACE_MINUTES. Right after a push, the new head has no checks until
-  CI registers them. A [skip ci] commit, or one a paths filter skips, never
-  gets any.
+- Only approvals and change requests from people with write access count,
+  as GitHub counts them, so a drive-by review from outside the team does
+  not. OWNER, MEMBER, and COLLABORATOR stand in for write access, though a
+  read-only member also passes. When the base branch requires no review, one
+  approval is enough to merge, unless another reviewer's latest review
+  requests changes.
+- A head commit with no checks counts as passing, since a [skip ci] commit,
+  or one a paths filter skips, never gets any. Merge is never offered while
+  GitHub reports the merge BLOCKED, which catches a required check that
+  never ran.
 """
 
 import json
@@ -43,9 +45,6 @@ from datetime import datetime, timezone
 # A branch whose merge base with main is at least this old gets the `stale`
 # flag. Commit counts alone mislead: ten commits can land on main in an hour.
 STALE_DAYS = 7
-# How long a new head commit with no checks counts as waiting for CI to
-# register them. After that, it is a commit CI skipped.
-CHECKS_GRACE_MINUTES = 10
 EXCERPT_CHARS = 400
 
 # Review authors whose approval GitHub counts: people with write access.
@@ -63,7 +62,7 @@ query($owner: String!, $name: String!, $prs: Int!, $commits: Int!, $reviews: Int
       pageInfo { hasNextPage }
       nodes {
         number title url isDraft createdAt updatedAt
-        mergeable reviewDecision baseRefName headRefOid
+        mergeable mergeStateStatus reviewDecision baseRefName headRefOid
         author { __typename login }
         commits(last: $commits) {
           totalCount
@@ -253,7 +252,10 @@ def facts_for(repo, pr, me, now, warnings):
         if is_human(r["author"]) and login(r["author"]) != me and r["state"] in ("APPROVED", "DISMISSED")
         and (r["body"] or "").strip() and r["submittedAt"]
     ]
-    changes_requested_by = sorted(r for r, rv in decisive.items() if rv["state"] == "CHANGES_REQUESTED")
+    changes_requested_by = sorted(
+        r for r, rv in decisive.items()
+        if rv["state"] == "CHANGES_REQUESTED" and rv["authorAssociation"] in TEAM_ASSOCIATIONS
+    )
 
     flags = []
     if pr["mergeable"] == "CONFLICTING":
@@ -289,12 +291,7 @@ def facts_for(repo, pr, me, now, warnings):
     }
 
     blocked = "conflicts" in flags or "ci-failing" in flags
-    head_age_minutes = (
-        (now - parse_time(last_commit["committedDate"])).total_seconds() / 60 if last_commit else None
-    )
-    ci_passed = ci == "SUCCESS" or (
-        ci is None and head_age_minutes is not None and head_age_minutes >= CHECKS_GRACE_MINUTES
-    )
+    ci_passed = ci in ("SUCCESS", None) and pr["mergeStateStatus"] != "BLOCKED"
 
     # GitHub reports a null reviewDecision when the base branch requires no
     # review, even after a teammate approves or requests changes. In that

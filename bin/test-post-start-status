@@ -153,16 +153,30 @@ FAKE_PS_RECORD="$repo/.git/wt-post-start/verify-doctor" \
   PATH="$scratch/finishing-ps:$PATH" run_hook --wait >/dev/null || status=$?
 assert 'wait succeeds when the step finishes during its process check' test "$status" -eq 0
 
-# Where ps cannot report a start time, the record has none, and the process
-# id alone decides.
+# Where ps cannot report a start time, the record has none. A process id
+# alone could be reused after a reboot, so even a live one does not keep the
+# step running.
 new_repo
 record verify-doctor "running $$"
-assert 'session start reports a live step with no start time as running' \
-  grep -qF 'still running' <<<"$(run_hook)"
-new_repo
-record verify-doctor "running $gone"
-assert 'session start reports a dead step with no start time as stopped' \
+assert 'session start reports a step with no start time as stopped' \
   grep -qF 'ended without an outcome' <<<"$(run_hook)"
+
+# A claim file left by an earlier version of the writer sits beside the
+# records, and is not one.
+new_repo
+record verify-doctor ok
+printf '%s Mon Jan  1 00:00:00 2001\n' "$$" >"$repo/.git/wt-post-start/verify-doctor.lock"
+assert 'session start ignores a leftover claim file' \
+  test "$(run_hook)" = 'Worktree setup finished: verify-doctor post-start succeeded.'
+status=0
+run_hook --wait >/dev/null || status=$?
+assert 'wait ignores a leftover claim file' test "$status" -eq 0
+
+# A record in a state the reader does not know is not a failure.
+new_repo
+record verify-doctor 'bogus'
+assert 'session start reports an unrecognized record as still running' \
+  grep -qF 'still running' <<<"$(run_hook)"
 
 # A record with a live process id and its start time is still running. The
 # same id with another start time was reused after a reboot: stopped.

@@ -36,7 +36,9 @@ post_start_pending() {
   local pid
   pid="$(post_start_live_run "$1" || true)"
   # A hand-run setup can come while create works. Turning that run's record
-  # back to pending would let a later create pass the live-run check.
+  # back to pending would let a later create pass the live-run check. The
+  # check and the write are not atomic: a create that writes running between
+  # them is still overwritten. post_start_begin says why that is accepted.
   if [ -n "$pid" ]; then
     printf '%s: process %s is still running create. Run create again once it\n' "$1" "$pid" >&2
     printf 'finishes, so the record reflects this setup.\n' >&2
@@ -56,14 +58,12 @@ post_start_started() {
   printf '%s\n' "$started"
 }
 
-# Whether a recorded process id and start time name a live process. Without
-# a start time, as where ps cannot report one, the process id alone decides.
+# Whether a recorded process id and start time name a live process. A record
+# with no start time, as where ps cannot report one, is not live. A process
+# id alone could belong to an unrelated process after a reboot, and would
+# then block every later run.
 post_start_alive() {
-  if [ -z "${2:-}" ]; then
-    kill -0 "$1" 2>/dev/null
-  else
-    [ "$(post_start_started "$1" || true)" = "$2" ]
-  fi
+  [ -n "${2:-}" ] && [ "$(post_start_started "$1" || true)" = "$2" ]
 }
 
 # The process id of another run that is still working the step, if any.
@@ -82,11 +82,14 @@ post_start_begin() {
   # A second run beside a live one would race it for the databases and for
   # the record. So it stops, and leaves the record to the first run.
   #
-  # The check and the write after it are not atomic, so two runs that start
-  # within the same few milliseconds can both pass, and the last to exit
-  # decides the record. That takes a hand-run create at the instant the
-  # background one starts. It is accepted: every lock tried here could be
-  # left behind by a killed run and block each later setup, which is worse.
+  # The check and the write after it are not atomic. Two runs that start
+  # within tens of milliseconds of each other can both pass. Both then run
+  # ecto.setup and the seeds against the same databases. The first to exit
+  # records its outcome while the other still works, so --wait can return
+  # early, and the last to exit decides the record. That takes a hand-run
+  # create at the instant the background one starts. It is accepted: every
+  # lock tried here could be left behind by a killed run and block each
+  # later setup, which is worse.
   pid="$(post_start_live_run "$1" || true)"
   if [ -n "$pid" ]; then
     printf '%s: post-start is already running as process %s\n' "$1" "$pid" >&2

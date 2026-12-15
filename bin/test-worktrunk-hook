@@ -294,6 +294,16 @@ assert 'setup says a live create still runs' grep -qF 'still running create' "$s
 assert 'setup leaves a live running record alone' \
   test "$(post_start_state verify-doctor)" = "running $$ $own_start"
 
+# A record with no start time, as where ps cannot report one, must not block
+# a rerun, even when its process id is alive.
+new_case
+run_hook setup "$primary" >/dev/null
+printf 'running %s\n' "$$" \
+  >"$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create runs over a record with no start time' test "$status" -eq 0
+
 # After a reboot, the process id in a record can belong to an unrelated
 # process. Its start time differs, so it must not block a rerun.
 new_case

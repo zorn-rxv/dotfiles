@@ -39,14 +39,11 @@ started_at() {
   printf '%s\n' "$started"
 }
 
-# As in worktrunk/hooks/lib/post-start-status: without a start time, as
-# where ps cannot report one, the process id alone decides.
+# As in worktrunk/hooks/lib/post-start-status: a record with no start time,
+# as where ps cannot report one, is not live. A process id alone could
+# belong to an unrelated process after a reboot, and pass for the step.
 alive() {
-  if [ -z "${2:-}" ]; then
-    kill -0 "$1" 2>/dev/null
-  else
-    [ "$(started_at "$1" || true)" = "$2" ]
-  fi
+  [ -n "${2:-}" ] && [ "$(started_at "$1" || true)" = "$2" ]
 }
 
 # One `<state> [exit status]` line for a record. A record that can no longer
@@ -56,7 +53,8 @@ alive() {
 #   unstarted  `pending` for longer than the wait limit. A repo's own
 #              pre-start steps run after the one that wrote it, so a shorter
 #              grace would call a slow pre-start a failure.
-# An unreadable record reads as `unknown`, and counts as not finished yet.
+# An unreadable or unrecognized record reads as `unknown`, and counts as not
+# finished yet.
 state_of() {
   local file="$1" line state="" first="" rest=""
   line="$(cat "$file" 2>/dev/null || true)"
@@ -82,6 +80,8 @@ state_of() {
         state=unstarted
       fi
       ;;
+    ok | failed) ;;
+    *) state=unknown ;;
   esac
   printf '%s %s\n' "${state:-unknown}" "$first"
 }
@@ -91,7 +91,9 @@ states() {
   local file
   for file in "$records"/*; do
     [ -f "$file" ] || continue
-    case "$file" in *.tmp.*) continue ;; esac
+    # Hook names have no dot. A name with one is the writer's temporary file,
+    # or a claim file an earlier version of the writer left behind.
+    case "${file##*/}" in *.*) continue ;; esac
     printf '%s %s\n' "${file##*/}" "$(state_of "$file")"
   done
 }

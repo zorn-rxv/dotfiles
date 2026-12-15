@@ -66,7 +66,8 @@ STATE="${TMPDIR:-/tmp}/pr-feedback-seen-$(printf '%s' "$REPO" | tr '/' '-')-$PR.
 touch "$STATE"
 
 ITEMS="$(mktemp)"
-trap 'rm -f "$ITEMS"' EXIT
+CHECKS_ERR="$(mktemp)"
+trap 'rm -f "$ITEMS" "$CHECKS_ERR"' EXIT
 
 truncate_line() { cut -c1-400; }
 
@@ -115,7 +116,13 @@ while true; do
   # output to a perfectly good array and hand jq two documents — quietly
   # breaking the rollup in the exact case this runs in most. Validity is judged
   # by parsing the result instead, which does not depend on those exit codes.
-  checks_json=$(gh pr checks "$PR" --repo "$REPO" --json name,bucket,link 2>/dev/null)
+  #
+  # A PR with no checks is the one exception. gh says "no checks reported" on
+  # stderr, prints no JSON, and exits 1, which would otherwise read as a failed
+  # fetch and keep a watch on a repo without CI from ever settling. That
+  # message is a real zero, so it becomes an empty array.
+  checks_json=$(gh pr checks "$PR" --repo "$REPO" --json name,bucket,link 2>"$CHECKS_ERR")
+  if grep -q 'no checks reported' "$CHECKS_ERR"; then checks_json='[]'; fi
   if printf '%s' "$checks_json" | jq -e 'type == "array"' >/dev/null 2>&1; then
     checks_ok=1
   else
@@ -168,7 +175,7 @@ while true; do
 
   pending=$(printf '%s' "$checks_json" | jq -r '[.[] | select(.bucket == "pending")] | length' 2>/dev/null || printf '0')
   rollup=$(printf '%s' "$checks_json" | jq -r '[group_by(.bucket)[] | "\(length) \(.[0].bucket)"] | join(", ")' 2>/dev/null)
-  [ -z "$rollup" ] && rollup='no checks yet'
+  [ -z "$rollup" ] && rollup='none reported'
   # An unreachable API reads as "unknown", never as "nothing failed".
   [ "$checks_ok" -eq 0 ] && rollup='unavailable (fetch failed)'
 
@@ -185,9 +192,12 @@ while true; do
   #
   # `checks_ok` gates this so a transient network, auth, or rate-limit failure
   # cannot read as "no checks pending" and end the watch on a PR whose CI is
-  # still running. The elapsed floor is the same caution one step earlier: it
-  # keeps the watch alive through the window where CI has not registered a
-  # check yet, which is otherwise indistinguishable from a repo that has none.
+  # still running. The elapsed floor is the same caution one step earlier.
+  # Until CI registers its first check, gh says "no checks reported", exactly
+  # as it does on a repo without CI, and the floor is the only thing that tells
+  # the two apart. Its known gap: CI that takes longer than WATCH_FAST_WINDOW
+  # to register a check lets the watch settle early. Waiting longer would keep
+  # every watch on a repo without CI alive for nothing.
   if [ "$SETTLE" != '0' ] &&
     [ "$checks_ok" -eq 1 ] &&
     [ "$elapsed" -ge "$FAST_WINDOW" ] &&

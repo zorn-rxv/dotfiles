@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+#
+# Run the implement skill's watch-pr-feedback.sh against a fake `gh` and check
+# when it settles.
+#
+# Both of its mistakes are quiet. A watch that never settles polls until
+# something kills it, and the agent waiting on it learns nothing. A watch that
+# settles on a failed fetch reads "unknown" as "nothing pending" and ends while
+# CI is still running.
+#
+# The watch loops until it settles, so a fake `sleep` stands in for the real
+# one. It counts polls and stops the watch after max_polls, which is how a case
+# that must not settle ends. The settle cases run with no fast window and no
+# poll interval, so they settle after WATCH_SETTLE_POLLS polls, well inside
+# the cap.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+watch="$repo_root/claude/skills/implement/scripts/watch-pr-feedback.sh"
+
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+fake="$scratch/fake"
+mkdir -p "$scratch/bin" "$fake"
+
+# gh: `pr checks` prints fake/checks.json and exits as gh does, 8 while a check
+# is pending and 1 when one failed. With fake/checks.none, it says "no checks
+# reported" on stderr and exits 1, as gh 2.105.0 does on a PR without CI. With
+# neither file, it fails with an auth error. `api` returns no comments.
+cat >"$scratch/bin/gh" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+fake="$FAKE_DIR"
+case "$1 $2" in
+  'pr checks')
+    if [ -e "$fake/checks.json" ]; then
+      cat "$fake/checks.json"
+      if jq -e 'any(.[]; .bucket == "pending")' "$fake/checks.json" >/dev/null; then exit 8; fi
+      if jq -e 'any(.[]; .bucket == "fail")' "$fake/checks.json" >/dev/null; then exit 1; fi
+    elif [ -e "$fake/checks.none" ]; then
+      echo "no checks reported on the 'x' branch" >&2
+      exit 1
+    else
+      echo 'HTTP 401: Bad credentials' >&2
+      exit 1
+    fi
+    ;;
+  'api '*) ;;
+  *) printf 'unexpected gh call: %s\n' "$*" >&2; exit 1 ;;
+esac
+FAKE
+
+# sleep: count the poll, and stop the watch once it reaches max_polls. The
+# watch is this process's parent, because it runs sleep as a plain command.
+cat >"$scratch/bin/sleep" <<'FAKE'
+#!/usr/bin/env bash
+polls=$(($(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0) + 1))
+echo "$polls" >"$FAKE_DIR/polls"
+if [ "$polls" -ge "$MAX_POLLS" ]; then kill -TERM "$PPID"; fi
+FAKE
+chmod +x "$scratch/bin/"*
+
+failed=0
+check() {
+  local name="$1" expected="$2" actual="$3"
+  if [ "$expected" = "$actual" ]; then printf '  pass  %s\n' "$name"
+  else printf '  FAIL  %s: expected %s, got %s\n' "$name" "$expected" "$actual"; failed=1; fi
+}
+
+# Run one watch with fresh fakes and a fresh state file. The argument is what
+# `gh pr checks` answers: none (no checks reported), fail (an auth error), or a
+# JSON array of checks. Its stdout, stderr, and exit status land in out, err,
+# and code.
+watch() {
+  rm -f "$fake"/* "$scratch/out" "$scratch/err"
+  mkdir -p "$scratch/tmp"
+  rm -f "$scratch/tmp"/*
+  case "$1" in
+    none) touch "$fake/checks.none" ;;
+    fail) ;;
+    *) printf '%s\n' "$1" >"$fake/checks.json" ;;
+  esac
+  # The braces carry the 2>/dev/null, which hides bash's "Terminated" notice
+  # for a watch the fake sleep stopped. The watch's own stderr goes to err.
+  set +e
+  {
+    PATH="$scratch/bin:$PATH" FAKE_DIR="$fake" MAX_POLLS=6 TMPDIR="$scratch/tmp" \
+      WATCH_SETTLE=1 WATCH_SETTLE_REVIEWS=0 WATCH_FAST_WINDOW=0 \
+      WATCH_INTERVAL=0 WATCH_FAST_INTERVAL=0 \
+      "$watch" 7 owner/repo >"$scratch/out" 2>"$scratch/err"
+  } 2>/dev/null
+  code=$?
+  set -e
+  out="$(cat "$scratch/out")"
+  err="$(cat "$scratch/err")"
+}
+
+settled() {
+  if [ "$code" -eq 0 ] && grep -q '^WATCH SETTLED' <<<"$out"; then echo settled; else echo "not settled (exit $code)"; fi
+}
+
+printf 'watch-pr-feedback.sh\n'
+
+watch none
+check "a PR with no checks settles" "settled" "$(settled)"
+check "its settle line says none were reported" "checks: none reported;" "$(grep -o 'checks: [^;]*;' <<<"$out")"
+
+# Any other failure is unknown, not zero, so the watch must keep polling. Only
+# the poll cap ends it.
+watch fail
+check "a failed checks fetch never settles" "not settled (exit 143)" "$(settled)"
+check "its status line says the fetch failed" "checks: unavailable (fetch failed)" "$(grep -o 'checks: unavailable (fetch failed)' <<<"$err" | tail -1)"
+
+watch '[{"name":"ci","bucket":"pending","link":"l"}]'
+check "a PR with a pending check never settles" "not settled (exit 143)" "$(settled)"
+
+exit "$failed"

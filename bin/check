@@ -43,7 +43,10 @@
 #                still running.
 #   skills     — bin/check-skills over claude/skills. A skill whose
 #                frontmatter is malformed never activates and never says so,
-#                which makes it the failure most worth automating.
+#                which makes it the failure most worth automating. It also
+#                runs bin/test-pr-triage, which is Python and so belongs with
+#                the section that requires python3. A wrong pr-triage state
+#                hides a PR the user should act on.
 #   link       — bin/test-link, which runs bin/link against a throwaway HOME.
 #                bin/link must never overwrite a real file it finds in place,
 #                and nothing else would notice if it did. Each hook
@@ -221,6 +224,9 @@ check_skills() {
   local failed=0
   ./bin/check-skills --self-test || failed=1
   ./bin/check-skills || failed=1
+
+  printf '\n==> test-pr-triage: pr-triage states and warnings\n'
+  ./bin/test-pr-triage || failed=1
   return "$failed"
 }
 

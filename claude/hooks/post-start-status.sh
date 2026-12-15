@@ -25,28 +25,60 @@ records="$git_dir/wt-post-start"
 # is stuck, not slow. Tests shorten it.
 limit="${POST_START_WAIT_SECONDS:-600}"
 minutes=$(((limit + 59) / 60))
+# The Bash tool stops a command after two minutes unless told otherwise, so
+# the agent must ask for a timeout past the limit.
+timeout_ms=$(((limit + 60) * 1000))
 
-# One `<hook> <state> [detail]` line per record. A SIGKILL, a crash, or a
-# reboot skips the hook's exit trap, so a `running <pid>` record whose
-# process is gone reads as `stopped`. Nothing else would ever end it. An
-# unreadable record reads as `unknown`, and counts as not finished yet.
+# wt starts post-start seconds after pre-start, so a pending record this old
+# means post-start never started.
+pending_grace=120
+
+# As in worktrunk/hooks/lib/post-start-status: a process id passes for the
+# step only while the process with it has the recorded start time.
+started_at() {
+  local started
+  started="$(ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+  read -r started <<<"$started"
+  printf '%s\n' "$started"
+}
+
+# One `<hook> <state> [exit status]` line per record. A record that can no
+# longer change gets a state of its own, so nothing waits on it:
+#   stopped  `running`, but its process is gone. A SIGKILL, a crash, or a
+#            reboot skips the hook's exit trap.
+#   unstarted  `pending` past the grace period.
+# An unreadable record reads as `unknown`, and counts as not finished yet.
 states() {
-  local file state detail
+  local file state first rest
   for file in "$records"/*; do
     [ -f "$file" ] || continue
     case "$file" in *.tmp.*) continue ;; esac
     state=""
-    detail=""
-    read -r state detail <"$file" || true
-    if [ "$state" = running ] && [ -n "$detail" ] && ! kill -0 "$detail" 2>/dev/null; then
-      state=stopped
-    fi
-    printf '%s %s %s\n' "${file##*/}" "${state:-unknown}" "$detail"
+    first=""
+    rest=""
+    read -r state first rest <"$file" || true
+    case "$state" in
+      running)
+        if [ -z "$first" ]; then
+          state=unknown
+        elif [ -z "$rest" ] || [ "$(started_at "$first" || true)" != "$rest" ]; then
+          state=stopped
+        fi
+        ;;
+      pending)
+        if [[ ! "$first" =~ ^[0-9]+$ ]]; then
+          state=unknown
+        elif [ $(($(date +%s) - first)) -ge "$pending_grace" ]; then
+          state=unstarted
+        fi
+        ;;
+    esac
+    printf '%s %s %s\n' "${file##*/}" "${state:-unknown}" "$first"
   done
 }
 
 unfinished() {
-  grep -qE '^[^ ]+ (running|unknown) ' <<<"$1"
+  grep -qE '^[^ ]+ (pending|running|unknown) ' <<<"$1"
 }
 
 # The backticks in this message are literal, marking the command to run.
@@ -72,6 +104,11 @@ report_ended() {
       printf 'The databases for this worktree may be missing or incomplete.\n'
       stop_advice
       ;;
+    unstarted)
+      printf 'Worktree setup never ran: %s post-start did not start after pre-start.\n' "$1"
+      printf 'The databases for this worktree may be missing.\n'
+      stop_advice
+      ;;
   esac
 }
 
@@ -79,14 +116,15 @@ case "${1:-}" in
   "")
     while read -r name state detail; do
       case "$state" in
-        running | unknown)
+        pending | running | unknown)
           printf 'Worktree setup is still running in the background (%s post-start).\n' "$name"
           printf 'Before the first command that uses the databases, such as tests,\n'
           # The backticks are literal, marking the command to run.
           # shellcheck disable=SC2016
           printf 'migrations, or the server, run `~/.claude/hooks/post-start-status.sh --wait`.\n'
-          printf 'It returns once setup finishes. It fails if setup failed, or if setup\n'
-          printf 'is still running after %s minutes.\n' "$minutes"
+          printf 'Give that Bash call a timeout of %s ms, because it can wait up to\n' "$timeout_ms"
+          printf '%s minutes. It returns once setup finishes. It fails if setup failed,\n' "$minutes"
+          printf 'or if setup is still running after %s minutes.\n' "$minutes"
           ;;
         *) report_ended "$name" "$state" "$detail" ;;
       esac
@@ -106,7 +144,7 @@ case "${1:-}" in
     while read -r name state detail; do
       case "$state" in
         ok) report_ended "$name" ok ;;
-        running | unknown)
+        pending | running | unknown)
           printf '%s post-start is still running after %s minutes.\n' "$name" "$minutes"
           stop_advice
           status=1

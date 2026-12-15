@@ -10,8 +10,9 @@
 # overwrite each other. The git directory is never committed, and it goes
 # away with the worktree.
 #
-# A record is one line: `running` from pre-start, `running <pid>` while
-# post-start works, then `ok` or `failed <exit status>`.
+# A record is one line: `pending <epoch seconds>` from pre-start,
+# `running <pid> <process start time>` while post-start works, then `ok` or
+# `failed <exit status>`.
 
 post_start_file() {
   printf '%s/wt-post-start/%s\n' "$(git rev-parse --absolute-git-dir)" "$1"
@@ -29,26 +30,38 @@ post_start_write() {
 
 # Call from the hook's pre-start step. wt waits for pre-start, so the record
 # exists before any agent starts in the worktree. An agent that finds no
-# record takes the worktree as ready.
+# record takes the worktree as ready. The time lets a reader see when
+# post-start never followed, such as after a later pre-start hook failed.
 post_start_pending() {
-  post_start_write "$1" running
+  post_start_write "$1" "pending $(date +%s)"
 }
 
-# Call first in the hook's post-start step. The process id lets a reader tell
-# a step that is still working from one that died without its exit trap.
+# A process's start time. A process id alone can pass for a dead step once
+# the system hands it to another process, as after a reboot.
+# claude/hooks/post-start-status.sh reads the time the same way.
+post_start_started() {
+  local started
+  started="$(ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+  read -r started <<<"$started"
+  printf '%s\n' "$started"
+}
+
+# Call first in the hook's post-start step. The process id and start time
+# let a reader tell a step that is still working from one that died without
+# its exit trap.
 post_start_begin() {
-  local current pid
-  current="$(cat "$(post_start_file "$1")" 2>/dev/null || true)"
-  pid="${current#running }"
+  local state="" pid="" started=""
+  read -r state pid started 2>/dev/null <"$(post_start_file "$1")" || true
   # A second run beside a live one would race it for the databases and for
   # the record. So it stops, and leaves the record to the first run.
-  if [ "$pid" != "$current" ] && [ "$pid" != "$$" ] && kill -0 "$pid" 2>/dev/null; then
+  if [ "$state" = running ] && [ "$pid" != "$$" ] && [ -n "$started" ] &&
+    [ "$(post_start_started "$pid" || true)" = "$started" ]; then
     printf '%s: post-start is already running as process %s\n' "$1" "$pid" >&2
     exit 1
   fi
 
   post_start_name="$1"
-  post_start_write "$1" "running $$"
+  post_start_write "$1" "running $$ $(post_start_started "$$")"
   # After a fatal signal, bash runs the EXIT trap with status 0. These traps
   # exit with the shell's own signal status, so the record says failed.
   trap 'exit 129' HUP

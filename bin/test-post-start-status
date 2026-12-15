@@ -66,6 +66,25 @@ record verify-doctor running
 output="$(run_hook)"
 assert 'session start names a running step' grep -qF verify-doctor <<<"$output"
 assert 'session start names the wait command' grep -qF 'post-start-status.sh --wait' <<<"$output"
+# The Bash tool's two-minute default would kill a ten-minute wait.
+assert 'session start asks for a Bash timeout past the wait limit' \
+  grep -qF 'timeout of 660000 ms' <<<"$output"
+
+# pre-start writes pending. Fresh, post-start is about to start. Two minutes
+# old, post-start never followed, so nothing should wait on it.
+new_repo
+record verify-doctor "pending $(date +%s)"
+assert 'session start reports a fresh pending step as running' \
+  grep -qF 'still running' <<<"$(run_hook)"
+new_repo
+record verify-doctor "pending $(($(date +%s) - 300))"
+assert 'session start reports an old pending step as never started' \
+  grep -qF 'verify-doctor post-start did not start' <<<"$(run_hook)"
+status=0
+started=$SECONDS
+POST_START_WAIT_SECONDS=30 run_hook --wait >/dev/null || status=$?
+assert 'wait fails at once for a step that never started' \
+  test "$status" -ne 0 -a $((SECONDS - started)) -lt 5
 
 new_repo
 record postgres 'failed 1'
@@ -101,7 +120,7 @@ new_repo
 sleep 0 &
 gone=$!
 wait "$gone"
-record verify-doctor "running $gone"
+record verify-doctor "running $gone Mon Jan  1 00:00:00 2001"
 output="$(run_hook)"
 assert 'session start reports a step whose process is gone as stopped' \
   grep -qF 'verify-doctor post-start ended without an outcome' <<<"$output"
@@ -111,11 +130,17 @@ POST_START_WAIT_SECONDS=30 run_hook --wait >/dev/null || status=$?
 assert 'wait fails for a step whose process is gone' test "$status" -ne 0
 assert 'wait does not poll a step whose process is gone' test $((SECONDS - started)) -lt 5
 
-# A record with a live process id is still running.
+# A record with a live process id and its start time is still running. The
+# same id with another start time was reused after a reboot: stopped.
+read -r own_start <<<"$(ps -o lstart= -p $$)"
 new_repo
-record verify-doctor "running $$"
+record verify-doctor "running $$ $own_start"
 assert 'session start reports a step with a live process as running' \
   grep -qF 'still running' <<<"$(run_hook)"
+new_repo
+record verify-doctor "running $$ Mon Jan  1 00:00:00 2001"
+assert 'session start reports a step whose process id was reused as stopped' \
+  grep -qF 'ended without an outcome' <<<"$(run_hook)"
 
 # An empty record is unreadable, not a failure: treat it as not finished.
 new_repo

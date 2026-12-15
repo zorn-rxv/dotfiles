@@ -201,8 +201,8 @@ done
 # in the new worktree already finds create marked as running.
 new_case
 run_hook setup "$primary" >/dev/null
-assert 'setup records create as running' \
-  test "$(post_start_state verify-doctor)" = running
+assert 'setup records create as pending, with the time' \
+  grep -qxE 'pending [0-9]+' <<<"$(post_start_state verify-doctor)"
 
 # Create must fetch deps before ecto.setup. The hook's comment says why.
 new_case
@@ -258,8 +258,8 @@ new_case
 run_hook setup "$primary" >/dev/null
 FAKE_MIX_HANG=ecto.setup run_hook create >/dev/null 2>&1 &
 await_running || true
-state="$(post_start_state verify-doctor)"
-kill -TERM "${state#running }" 2>/dev/null || true
+read -r _ pid _ <<<"$(post_start_state verify-doctor)"
+kill -TERM "$pid" 2>/dev/null || true
 wait || true
 assert 'create records failed when it is killed' \
   test "$(post_start_state verify-doctor)" = 'failed 143'
@@ -281,12 +281,22 @@ assert 'a stopped second create leaves the record alone' \
 wait || true
 assert 'the rerun records ok' test "$(post_start_state verify-doctor)" = ok
 
+# After a reboot, the process id in a record can belong to an unrelated
+# process. Its start time differs, so it must not block a rerun.
+new_case
+run_hook setup "$primary" >/dev/null
+printf 'running %s Mon Jan  1 00:00:00 2001\n' "$$" \
+  >"$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create runs over a record whose process id was reused' test "$status" -eq 0
+
 # An app that opts in through its own repo uses hooks/postgres, which records
 # its create step under its own name.
 new_case
 run_postgres names >/dev/null
-assert 'postgres names records create as running' \
-  test "$(post_start_state postgres)" = running
+assert 'postgres names records create as pending, with the time' \
+  grep -qxE 'pending [0-9]+' <<<"$(post_start_state postgres)"
 status=0
 FAKE_MIX_FAIL=ecto.setup run_postgres create >/dev/null 2>&1 || status=$?
 assert 'postgres create records failed' test "$(post_start_state postgres)" = 'failed 1'

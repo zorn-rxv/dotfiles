@@ -98,6 +98,9 @@ seen_count() { grep -c "^$1" "$STATE" 2>/dev/null || true; }
 elapsed_clock() { printf '%02d:%02d' "$(($1 / 60))" "$(($1 % 60))"; }
 
 started=$(date +%s)
+# When a poll last fetched a non-empty check list. The settle floor for an
+# empty list runs from here, so it starts again after a push.
+listed_at=$started
 polls=0
 quiet_polls=0
 
@@ -106,7 +109,8 @@ end_status_line
 
 while true; do
   polls=$((polls + 1))
-  elapsed=$(($(date +%s) - started))
+  now=$(date +%s)
+  elapsed=$((now - started))
 
   # Fetched once and used for both the failure events and the status rollup,
   # so a poll costs one call here rather than two.
@@ -173,6 +177,13 @@ while true; do
     quiet_polls=0
   fi
 
+  if [ "$checks_ok" -eq 1 ] && [ "$(printf '%s' "$checks_json" | jq length)" -gt 0 ]; then
+    listed_at=$now
+    floor_elapsed=$elapsed
+  else
+    floor_elapsed=$((now - listed_at))
+  fi
+
   pending=$(printf '%s' "$checks_json" | jq -r '[.[] | select(.bucket == "pending")] | length' 2>/dev/null || printf '0')
   rollup=$(printf '%s' "$checks_json" | jq -r '[group_by(.bucket)[] | "\(length) \(.[0].bucket)"] | join(", ")' 2>/dev/null)
   [ -z "$rollup" ] && rollup='none reported'
@@ -194,13 +205,15 @@ while true; do
   # cannot read as "no checks pending" and end the watch on a PR whose CI is
   # still running. Until CI registers its first check, gh says "no checks
   # reported", exactly as it does on a repo without CI. The elapsed floor is
-  # the only thing that tells the two apart. The floor has a known gap: CI that
-  # takes longer than WATCH_FAST_WINDOW to register a check lets the watch
-  # settle early. A longer wait would keep every watch on a repo without CI
-  # alive for nothing.
+  # the only thing that tells the two apart. A push resets the head commit to
+  # no checks, so for an empty list the floor runs from the last poll that saw
+  # checks, not from the start. The floor has a known gap: CI that takes
+  # longer than WATCH_FAST_WINDOW to register a check lets the watch settle
+  # early. A longer wait would keep every watch on a repo without CI alive for
+  # nothing.
   if [ "$SETTLE" != '0' ] &&
     [ "$checks_ok" -eq 1 ] &&
-    [ "$elapsed" -ge "$FAST_WINDOW" ] &&
+    [ "$floor_elapsed" -ge "$FAST_WINDOW" ] &&
     [ "${pending:-1}" -eq 0 ] &&
     [ "${reviews_seen:-0}" -ge "$SETTLE_REVIEWS" ] &&
     [ "$quiet_polls" -ge "$SETTLE_POLLS" ]; then

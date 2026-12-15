@@ -25,14 +25,20 @@ mkdir -p "$scratch/bin" "$fake"
 # gh: `pr checks` prints fake/checks.json and exits as gh does, 8 while a check
 # is pending and 1 when one failed. With fake/checks.none, it says "no checks
 # reported" on stderr and exits 1, as gh 2.105.0 does on a PR without CI. With
-# neither file, it fails with an auth error. `api` returns no comments.
+# neither file, it fails with an auth error. From poll PUSH_AT on, it says "no
+# checks reported", as gh does for a new head commit whose CI has not
+# registered yet. `api` returns no comments.
 cat >"$scratch/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 fake="$FAKE_DIR"
+poll=$(($(cat "$fake/polls" 2>/dev/null || echo 0) + 1))
 case "$1 $2" in
   'pr checks')
-    if [ -e "$fake/checks.json" ]; then
+    if [ "$PUSH_AT" -gt 0 ] && [ "$poll" -ge "$PUSH_AT" ]; then
+      echo "no checks reported on the 'x' branch" >&2
+      exit 1
+    elif [ -e "$fake/checks.json" ]; then
       cat "$fake/checks.json"
       if jq -e 'any(.[]; .bucket == "pending")' "$fake/checks.json" >/dev/null; then exit 8; fi
       if jq -e 'any(.[]; .bucket == "fail")' "$fake/checks.json" >/dev/null; then exit 1; fi
@@ -57,6 +63,15 @@ polls=$(($(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0) + 1))
 echo "$polls" >"$FAKE_DIR/polls"
 if [ "$polls" -ge "$MAX_POLLS" ]; then kill -TERM "$PPID"; fi
 FAKE
+
+# date: the watch reads only `date +%s`. Time starts at 1000000 and moves
+# CLOCK_STEP seconds per poll, so a case can pass a fast window without
+# waiting for it.
+cat >"$scratch/bin/date" <<'FAKE'
+#!/usr/bin/env bash
+[ "$*" = '+%s' ] || { printf 'unexpected date call: %s\n' "$*" >&2; exit 1; }
+echo $((1000000 + $(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0) * CLOCK_STEP))
+FAKE
 chmod +x "$scratch/bin/"*
 
 failed=0
@@ -69,8 +84,10 @@ check() {
 # Run one watch with fresh fakes and a fresh state file. The first argument is
 # what `gh pr checks` answers: none (no checks reported), fetch-error (an auth
 # error), or a JSON array of checks. The optional second argument is
-# WATCH_FAST_WINDOW in seconds, 0 by default. The watch's stdout, stderr, and
-# exit status land in out, err, and code.
+# WATCH_FAST_WINDOW in seconds, 0 by default. A case can also set clock_step
+# and push_at, which the fakes read as CLOCK_STEP and PUSH_AT; both default to
+# 0. The watch's stdout, stderr, and exit status land in out, err, and code,
+# and the number of the poll it ended on lands in poll.
 run_watch() {
   rm -f "$fake"/* "$scratch/out" "$scratch/err"
   mkdir -p "$scratch/tmp"
@@ -84,7 +101,8 @@ run_watch() {
   # for a watch the fake sleep stopped. The watch's own stderr goes to err.
   set +e
   {
-    PATH="$scratch/bin:$PATH" FAKE_DIR="$fake" MAX_POLLS=6 TMPDIR="$scratch/tmp" \
+    PATH="$scratch/bin:$PATH" FAKE_DIR="$fake" MAX_POLLS=8 TMPDIR="$scratch/tmp" \
+      CLOCK_STEP="${clock_step:-0}" PUSH_AT="${push_at:-0}" \
       WATCH_SETTLE=1 WATCH_SETTLE_REVIEWS=0 WATCH_SETTLE_POLLS=2 \
       WATCH_FAST_WINDOW="${2:-0}" WATCH_INTERVAL=0 WATCH_FAST_INTERVAL=0 \
       "$script" 7 owner/repo >"$scratch/out" 2>"$scratch/err"
@@ -93,6 +111,7 @@ run_watch() {
   set -e
   out="$(cat "$scratch/out")"
   err="$(cat "$scratch/err")"
+  poll=$(($(cat "$fake/polls" 2>/dev/null || echo 0) + 1))
 }
 
 settled() {
@@ -126,5 +145,14 @@ run_watch '[{"name":"ci","bucket":"fail","link":"l"}]'
 check "a failed check is reported" "CHECK FAIL — ci — l" "$(grep -o 'CHECK FAIL.*' <<<"$out")"
 check "a PR whose checks finished settles" "settled" "$(settled)"
 check "its settle line counts the failed check" "checks: 1 fail;" "$(grep -o 'checks: [^;]*;' <<<"$out")"
+
+# A fix push leaves the new head with no checks until its CI registers. Polls
+# 1 to 3 see a failed check at 0, 60, and 120 seconds, inside the 180-second
+# window. The push lands before poll 4, so polls 4 to 6 see no checks. The
+# watch must wait a full window after the last check list, which is poll 6 at
+# 300 seconds. Settling on poll 4 would end the watch before the fix's CI
+# reports.
+clock_step=60 push_at=4 run_watch '[{"name":"ci","bucket":"fail","link":"l"}]' 180
+check "after a fix push, the watch settles one window after the last check list" "settled on poll 6" "$(settled) on poll $poll"
 
 exit "$failed"

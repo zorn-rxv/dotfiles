@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 #
-# Run worktrunk/hooks/verify-doctor in a throwaway worktree and check what it
-# writes and what it drops.
+# Run worktrunk/hooks/verify-doctor in a throwaway worktree. Check what setup
+# writes, the commands create runs and their order, and what drop drops.
 #
 # The hook's mistakes are quiet and costly. A worktree whose .local.exs files
 # name the wrong database runs its migrations against the primary checkout's
-# data. A drop that reaches the wrong name deletes it. Fake `wt` and `dropdb`
-# commands stand in for the real tools, so the cases run without worktrunk or
-# Postgres.
+# data. A drop that reaches the wrong name deletes it. Fake `wt`, `dropdb`, and
+# `mix` commands stand in for the real tools, so the cases run without
+# worktrunk, Postgres, or Elixir.
 
 set -euo pipefail
+
+# A MIX_ENV from the calling shell would change what the fake `mix` logs.
+unset MIX_ENV
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 hook="$repo_root/worktrunk/hooks/verify-doctor"
@@ -22,7 +25,8 @@ trap 'rm -rf "$scratch"' EXIT
 # the current branch, and fails as it does on a detached HEAD. Its `step eval`
 # returns fixed names and port for the one branch every case uses. `dropdb`
 # logs its arguments, and fails when FAKE_DROPDB_FAIL is set, as with
-# Postgres down.
+# Postgres down. `mix` logs its MIX_ENV and arguments, so a case can check
+# the order of the commands in `create`.
 mkdir -p "$scratch/bin"
 cat >"$scratch/bin/wt" <<'FAKE'
 #!/usr/bin/env bash
@@ -60,7 +64,11 @@ cat >"$scratch/bin/dropdb" <<'FAKE'
 [ -z "${FAKE_DROPDB_FAIL:-}" ] || exit 1
 printf '%s\n' "$*" >>"$FAKE_DROPPED"
 FAKE
-chmod +x "$scratch/bin/wt" "$scratch/bin/dropdb"
+cat >"$scratch/bin/mix" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s %s\n' "${MIX_ENV:-unset}" "$*" >>"$FAKE_MIX_CALLS"
+FAKE
+chmod +x "$scratch/bin/wt" "$scratch/bin/dropdb" "$scratch/bin/mix"
 
 failed=0
 case_number=0
@@ -72,11 +80,13 @@ new_case() {
   primary="$scratch/$case_number/primary"
   worktree="$scratch/$case_number/worktree"
   export FAKE_DROPPED="$scratch/$case_number/dropped"
+  export FAKE_MIX_CALLS="$scratch/$case_number/mix-calls"
   mkdir -p "$primary" "$worktree/config"
   git init -q -b feature-x "$worktree"
   git -C "$worktree" -c user.name=test -c user.email=test@example.com \
     commit -q --allow-empty -m init
   : >"$FAKE_DROPPED"
+  : >"$FAKE_MIX_CALLS"
   # The global pre-start hook writes this before the verify-doctor one runs.
   printf 'PORT=12345\n' >"$worktree/.env.worktree"
 }
@@ -157,6 +167,16 @@ for existing in dev.local.exs test.local.exs; do
   assert "setup copies and stores nothing when $existing already exists" \
     test -z "$(stored_names)"
 done
+
+# Create must fetch deps before ecto.setup. The hook's comment says why.
+new_case
+run_hook setup "$primary" >/dev/null
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create succeeds' test "$status" -eq 0
+assert 'create fetches deps, then sets up the dev and test databases' \
+  test "$(cat "$FAKE_MIX_CALLS")" = "$(printf '%s\n' 'unset deps.get' 'unset ecto.setup' \
+    'test ecto.create' 'test ecto.migrate')"
 
 dropped_names() {
   awk '{ print $NF }' "$FAKE_DROPPED"

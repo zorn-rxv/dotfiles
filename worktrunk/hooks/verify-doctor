@@ -5,7 +5,8 @@
 #
 #   setup <primary>  pre-start: clone build state from the primary checkout,
 #                    and write config/dev.local.exs and test.local.exs
-#   create           post-start: create, migrate, and seed the databases
+#   create           post-start: fetch the branch's deps, then create, migrate,
+#                    and seed the databases
 #   drop             pre-remove: drop the worktree's two databases
 #
 # verify-doctor already imports both .local.exs files and gitignores them, so
@@ -119,6 +120,10 @@ EOF
       printf 'verify-doctor: no .local.exs files; setup must run first\n' >&2
       exit 1
     fi
+    # The setup step cloned deps from the primary checkout, whose mix.lock can
+    # differ from this branch's. Mix then stops ecto.setup on a lock mismatch.
+    # The fetch changes only this worktree's copy.
+    mix deps.get
     mix ecto.setup
     MIX_ENV="test" mix ecto.create
     MIX_ENV="test" mix ecto.migrate

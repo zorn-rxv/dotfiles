@@ -82,7 +82,7 @@ A **work item** is an Asana task, named by its URL, or a QuestLog issue, named b
 
    For a task, the prompt is `/implement <task URL>`. The prompt returns once the agent starts its turn. Each agent pauses when `/implement` needs a decision, so `blocked` is expected. A resumed agent finds its open pull request, and `/implement` sends it straight to the review feedback.
 
-   A PR row's prompt names no skill. The user decides what runs, and `/code-review` in particular needs an effort level that only the user picks. The prompt has the agent read the pull request's body and comments first. `/code-review` reads only the diff, so a body and threads already in the session are its only view of what the author meant and what reviewers have raised:
+   A PR row's prompt names no skill. The user decides what runs, and `/code-review` in particular needs an effort level that only the user picks. The prompt has the agent read the pull request's body and comments first, so the user can ask about the change in terms of what the author meant and what reviewers have raised. `/code-review` does not see them: it runs as a separate agent that starts from its own prompt, not from this session, and with a PR-number target it reads only `gh pr diff`:
 
    ```sh
    herdr agent prompt pr-123 "This worktree holds PR #123 (<title>) by <author>, on branch <branch>. Read its body with \`gh pr view 123\`, its conversation and reviews with \`gh pr view 123 --comments\`, and its inline review threads with \`gh api --paginate 'repos/{owner}/{repo}/pulls/123/comments' --jq '.[] | {id, in_reply_to_id, path, line, user: .user.login, body}'\`. Then wait for instructions." --wait --until working --until blocked

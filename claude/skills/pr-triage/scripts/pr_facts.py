@@ -22,15 +22,17 @@ Rules this script encodes, and why:
 - A pending review comment is not a reply. It stays a draft until its
   review is submitted, and no one else can see it.
 - Only COMMENTED and CHANGES_REQUESTED review bodies are feedback. An
-  approval's "LGTM, nice work" asks nothing of the author. Approval bodies go
-  in `approval_notes` instead, because one can still name a hold on merging.
-- When the base branch requires no review, one approval from someone with
-  write access is enough to merge, unless another reviewer's latest review
-  requests changes. GitHub counts only those approvals, so a drive-by
-  approval from outside the team does not.
-- A head commit with no checks is ready only when no commit on the PR has
-  any. Right after a push, the new head has none until CI registers its
-  checks.
+  approval's "LGTM, nice work" asks nothing of the author. APPROVED and
+  DISMISSED bodies go in `review_notes` instead, because one can still name
+  a hold on merging, and GitHub dismisses a stale approval after a push.
+- Only approvals from people with write access count, as GitHub counts
+  them, so a drive-by approval from outside the team does not. When the base
+  branch requires no review, one such approval is enough to merge, unless
+  another reviewer's latest review requests changes.
+- A head commit with no checks counts as passing once it is older than
+  CHECKS_GRACE_MINUTES. Right after a push, the new head has no checks until
+  CI registers them. A [skip ci] commit, or one a paths filter skips, never
+  gets any.
 """
 
 import json
@@ -41,6 +43,9 @@ from datetime import datetime, timezone
 # A branch whose merge base with main is at least this old gets the `stale`
 # flag. Commit counts alone mislead: ten commits can land on main in an hour.
 STALE_DAYS = 7
+# How long a new head commit with no checks counts as waiting for CI to
+# register them. After that, it is a commit CI skipped.
+CHECKS_GRACE_MINUTES = 10
 EXCERPT_CHARS = 400
 
 # Review authors whose approval GitHub counts: people with write access.
@@ -238,15 +243,14 @@ def facts_for(repo, pr, me, now, warnings):
         new_comments = [c for c in new_comments if c["author"] == author]
 
     decisive = latest_by_reviewer(reviews, decisive_only=True)
-    approved_by = sorted(r for r, rv in decisive.items() if rv["state"] == "APPROVED" and r != author)
-    team_approved = any(
-        rv["state"] == "APPROVED" and r != author and rv["authorAssociation"] in TEAM_ASSOCIATIONS
-        for r, rv in decisive.items()
+    approved_by = sorted(
+        r for r, rv in decisive.items()
+        if rv["state"] == "APPROVED" and r != author and rv["authorAssociation"] in TEAM_ASSOCIATIONS
     )
-    approval_notes = [
+    review_notes = [
         {"author": login(r["author"]), "at": r["submittedAt"], "excerpt": excerpt(r["body"]), "url": r["url"]}
         for r in reviews
-        if is_human(r["author"]) and login(r["author"]) != me and r["state"] == "APPROVED"
+        if is_human(r["author"]) and login(r["author"]) != me and r["state"] in ("APPROVED", "DISMISSED")
         and (r["body"] or "").strip() and r["submittedAt"]
     ]
     changes_requested_by = sorted(r for r, rv in decisive.items() if rv["state"] == "CHANGES_REQUESTED")
@@ -281,20 +285,23 @@ def facts_for(repo, pr, me, now, warnings):
         "flags": flags,
         "waiting_threads": waiting_threads,
         "new_comments": new_comments,
-        "approval_notes": approval_notes,
+        "review_notes": review_notes,
     }
 
     blocked = "conflicts" in flags or "ci-failing" in flags
-    # A null ci is a pass only in a PR whose commits never had checks, as in
-    # a repo with no CI. Otherwise the head's checks have not registered yet.
-    ci_passed = ci == "SUCCESS" or (ci is None and not any(c["statusCheckRollup"] for c in commits))
+    head_age_minutes = (
+        (now - parse_time(last_commit["committedDate"])).total_seconds() / 60 if last_commit else None
+    )
+    ci_passed = ci == "SUCCESS" or (
+        ci is None and head_age_minutes is not None and head_age_minutes >= CHECKS_GRACE_MINUTES
+    )
 
     # GitHub reports a null reviewDecision when the base branch requires no
     # review, even after a teammate approves or requests changes. In that
     # case, an approval is enough unless another reviewer's latest review
     # blocks it.
     approved = pr["reviewDecision"] == "APPROVED" or (
-        pr["reviewDecision"] is None and team_approved and not changes_requested_by
+        pr["reviewDecision"] is None and bool(approved_by) and not changes_requested_by
     )
 
     if mine:

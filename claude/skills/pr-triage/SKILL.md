@@ -12,7 +12,7 @@ You are doing **triage**: sorting every open pull request by how urgently the us
 
 1. **Gather the facts.** Run `python3 scripts/pr_facts.py [owner/repo]` from the skill's directory, and save its output in the scratchpad. Without an argument it reads the repo of the current directory. Done when you have the JSON.
 
-2. **Read what is waiting.** For each pull request in tier `red` or `yellow`, read every item in `waiting_threads` and `new_comments`. For a `ready-to-merge` pull request, also read its `approval_notes`, since an approval can name a hold. An excerpt that ends in `…` is cut off, so read the whole comment with `gh pr view <n> --comments` for a top-level comment, or `gh api repos/<repo>/pulls/<n>/comments` for a thread. Done when you can say in one sentence what the items ask of the user, such as "3 of 8 replies are bug fixes worth checking".
+2. **Read what is waiting.** For each pull request in tier `red` or `yellow`, read every item in `waiting_threads` and `new_comments`. For a `ready-to-merge` pull request, also read its `review_notes`, since an approval can name a hold. An excerpt that ends in `…` is cut off, so read the whole comment with `gh pr view <n> --comments` for a top-level comment, or `gh api repos/<repo>/pulls/<n>/comments` for a thread. Done when you can say in one sentence what the items ask of the user, such as "3 of 8 replies are bug fixes worth checking".
 
 3. **Write the report** in the layout below. Keep each thread's own line for `detail <n>`.
 
@@ -24,7 +24,7 @@ Each pull request in the report leads with the verb for its state.
 | --- | --- | --- |
 | `feedback` | Answer | Who is waiting, and the gist of what they ask. |
 | `blocked` | Unblock | Conflicts, failing CI, or both. |
-| `ready-to-merge` | Merge | Any hold the PR body, its comments, or its `approval_notes` name. |
+| `ready-to-merge` | Merge | Any hold the PR body, its comments, or its `review_notes` name. |
 | `waiting-on-review` with `stale` | Update | Commits behind its base, and the merge base's age. |
 | `re-review` | Re-review | What the author answered or pushed since your last review. When `my_review` is `APPROVED`, say you already approved. |
 | `ready-for-review` | Review | Whose PR it is. When `approved_by` names someone, say the required approval is in. |

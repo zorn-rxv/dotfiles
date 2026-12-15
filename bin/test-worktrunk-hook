@@ -282,17 +282,37 @@ wait || true
 assert 'the rerun records ok' test "$(post_start_state verify-doctor)" = ok
 
 # Two creates that read the record at once would both pass the guard, so each
-# claims the record first. While the claim is held, create stops and leaves
-# the record alone.
+# claims the record first. While a live process holds the claim, create stops
+# and leaves the record alone. A claim whose holder died is broken.
 new_case
 run_hook setup "$primary" >/dev/null
 before="$(post_start_state verify-doctor)"
-mkdir "$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor.lock"
+lock="$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor.lock"
+printf '%s\n' "$$" >"$lock"
 status=0
 run_hook create >/dev/null 2>&1 || status=$?
-assert 'create stops while another run holds the claim' test "$status" -ne 0
+assert 'create stops while a live process holds the claim' test "$status" -ne 0
 assert 'create leaves the record alone without the claim' \
   test "$(post_start_state verify-doctor)" = "$before"
+sleep 0 &
+gone=$!
+wait "$gone"
+printf '%s\n' "$gone" >"$lock"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create breaks a claim whose holder died' test "$status" -eq 0
+assert 'create releases its claim' test ! -e "$lock"
+
+# A hand-run setup while create works must not turn its record back to
+# pending, or a later create would pass the live-run guard.
+new_case
+read -r own_start <<<"$(LC_ALL=C TZ=UTC0 ps -o lstart= -p $$)"
+mkdir -p "$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start"
+printf 'running %s %s\n' "$$" "$own_start" \
+  >"$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor"
+run_hook setup "$primary" >/dev/null
+assert 'setup leaves a live running record alone' \
+  test "$(post_start_state verify-doctor)" = "running $$ $own_start"
 
 # After a reboot, the process id in a record can belong to an unrelated
 # process. Its start time differs, so it must not block a rerun.

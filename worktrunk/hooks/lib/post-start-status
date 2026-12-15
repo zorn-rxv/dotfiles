@@ -32,8 +32,17 @@ post_start_write() {
 # exists before any agent starts in the worktree. An agent that finds no
 # record takes the worktree as ready. The time lets a reader see when
 # post-start never followed, such as after a later pre-start hook failed.
+# A hand-run setup can come while create works. The claim and the live-run
+# check keep it from turning that run's record back to pending.
 post_start_pending() {
-  post_start_write "$1" "pending $(date +%s)"
+  if ! post_start_claim "$1"; then
+    printf '%s: left the post-start record as it was\n' "$1" >&2
+    return 0
+  fi
+  if [ -z "$(post_start_live_run "$1" || true)" ]; then
+    post_start_write "$1" "pending $(date +%s)"
+  fi
+  post_start_release
 }
 
 # A process's start time. A process id alone can pass for a dead step once
@@ -47,50 +56,83 @@ post_start_started() {
   printf '%s\n' "$started"
 }
 
+# Claim the record for a check and the write that follows it. Two runs that
+# check at once would otherwise both pass. The claim is a file created only
+# if absent, holding the claimant's process id. It lasts milliseconds, so two
+# seconds of retries is ample.
+post_start_claim() {
+  local lock holder tries=0
+  lock="$(post_start_file "$1").lock"
+  mkdir -p "${lock%/*}"
+  until (set -C && printf '%s\n' "$$" >"$lock") 2>/dev/null; do
+    holder="$(cat "$lock" 2>/dev/null || true)"
+    # A claimant killed before its release would block every later run. Two
+    # runs that both find it dead can both remove it, a window as short as
+    # the claim itself.
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -f "$lock"
+      continue
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 20 ]; then
+      printf '%s: process %s holds the post-start record\n' "$1" "${holder:-unknown}" >&2
+      return 1
+    fi
+    sleep 0.1
+  done
+  post_start_lock="$lock"
+}
+
+post_start_release() {
+  [ -z "${post_start_lock:-}" ] || rm -f "$post_start_lock"
+  post_start_lock=""
+}
+
+# The process id of another run that is still working the step, if any.
+post_start_live_run() {
+  local state="" pid="" started=""
+  read -r state pid started 2>/dev/null <"$(post_start_file "$1")" || true
+  [ "$state" = running ] && [ "$pid" != "$$" ] && [ -n "$started" ] &&
+    [ "$(post_start_started "$pid" || true)" = "$started" ] &&
+    printf '%s\n' "$pid"
+}
+
 # Call first in the hook's post-start step. The process id and start time
 # let a reader tell a step that is still working from one that died without
 # its exit trap.
 post_start_begin() {
-  local file lock tries=0 state="" pid="" started=""
-  file="$(post_start_file "$1")"
-  lock="$file.lock"
-  mkdir -p "${file%/*}"
-  # Two runs that read the record at once would both pass the check below.
-  # mkdir is atomic, so it claims the record for the read and the write. The
-  # claim lasts milliseconds, so two seconds of retries is ample.
-  until mkdir "$lock" 2>/dev/null; do
-    tries=$((tries + 1))
-    if [ "$tries" -ge 20 ]; then
-      printf '%s: could not claim the post-start record. If no create is\n' "$1" >&2
-      printf 'running, remove %s and run create again.\n' "$lock" >&2
-      exit 1
-    fi
-    sleep 0.1
-  done
-
-  read -r state pid started 2>/dev/null <"$file" || true
-  # A second run beside a live one would race it for the databases and for
-  # the record. So it stops, and leaves the record to the first run.
-  if [ "$state" = running ] && [ "$pid" != "$$" ] && [ -n "$started" ] &&
-    [ "$(post_start_started "$pid" || true)" = "$started" ]; then
-    rmdir "$lock"
-    printf '%s: post-start is already running as process %s\n' "$1" "$pid" >&2
-    exit 1
-  fi
-
+  local pid
   post_start_name="$1"
-  post_start_write "$1" "running $$ $(post_start_started "$$")"
-  rmdir "$lock"
-  # After a fatal signal, bash runs the EXIT trap with status 0. These traps
-  # exit with the shell's own signal status, so the record says failed.
+  post_start_recording=""
+  # Set before the claim, so any exit releases it. After a fatal signal, bash
+  # runs the EXIT trap with status 0. These traps exit with the shell's own
+  # signal status, so the record says failed.
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap post_start_finish EXIT
+
+  post_start_claim "$1" || exit 1
+  # A second run beside a live one would race it for the databases and for
+  # the record. So it stops, and leaves the record to the first run.
+  pid="$(post_start_live_run "$1" || true)"
+  if [ -n "$pid" ]; then
+    printf '%s: post-start is already running as process %s\n' "$1" "$pid" >&2
+    exit 1
+  fi
+  post_start_write "$1" "running $$ $(post_start_started "$$")"
+  post_start_recording=1
+  post_start_release
 }
 
+# Until this run writes running, the record belongs to someone else, so an
+# early exit only releases the claim.
 post_start_finish() {
   local status=$?
+  post_start_release
+  if [ -z "$post_start_recording" ]; then
+    exit "$status"
+  fi
   if [ "$status" -eq 0 ]; then
     post_start_write "$post_start_name" ok
   else

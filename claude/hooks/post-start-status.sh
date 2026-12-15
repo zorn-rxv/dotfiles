@@ -81,7 +81,8 @@ states() {
   local file
   for file in "$records"/*; do
     [ -f "$file" ] || continue
-    case "$file" in *.tmp.*) continue ;; esac
+    # Skip the writer's temporary files and its claim.
+    case "$file" in *.tmp.* | *.lock) continue ;; esac
     printf '%s %s\n' "${file##*/}" "$(state_of "$file")"
   done
 }

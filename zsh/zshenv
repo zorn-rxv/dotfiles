@@ -28,9 +28,11 @@ unsetopt EQUALS
 # unquoted `$FILES` stays one word instead of splitting. A glob that matches
 # nothing, such as `exec=[$X]`, fails instead of passing through as literal
 # text. Unlike EQUALS, both options change what correct zsh code does, and
-# this file loads in every zsh. So set them only in a Claude Code session,
-# which sets CLAUDECODE for its Bash tool and every process the tool starts.
-if [ -n "$CLAUDECODE" ]; then
+# this file loads in every zsh. So set them only in a `zsh -c` command string
+# inside a Claude Code session, which is how the Bash tool runs commands.
+# Claude Code passes CLAUDECODE to every process it starts. ZSH_EXECUTION_STRING
+# is empty in a zsh script file, so a script that Claude runs keeps zsh rules.
+if [ -n "$CLAUDECODE" ] && [ -n "$ZSH_EXECUTION_STRING" ]; then
   setopt SH_WORD_SPLIT
   unsetopt NOMATCH
 fi

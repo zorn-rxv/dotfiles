@@ -25,10 +25,12 @@ new_repo() {
   git init -q "$repo"
 }
 
-# Write a record as worktrunk/hooks/lib/post-start-status does.
+# Write a record as worktrunk/hooks/lib/post-start-status does: a temporary
+# file renamed into place, so the reader never sees it half written.
 record() {
   mkdir -p "$repo/.git/wt-post-start"
-  printf '%s\n' "$2" >"$repo/.git/wt-post-start/$1"
+  printf '%s\n' "$2" >"$repo/.git/wt-post-start/$1.tmp.$$"
+  mv -f "$repo/.git/wt-post-start/$1.tmp.$$" "$repo/.git/wt-post-start/$1"
 }
 
 run_hook() {
@@ -56,7 +58,8 @@ assert 'session start is silent with no records' test -z "$(run_hook)"
 
 new_repo
 record verify-doctor ok
-assert 'session start is silent when every step succeeded' test -z "$(run_hook)"
+assert 'session start says setup finished when every step succeeded' \
+  test "$(run_hook)" = 'Worktree setup finished: verify-doctor post-start succeeded.'
 
 new_repo
 record verify-doctor running
@@ -70,13 +73,60 @@ output="$(run_hook)"
 assert 'session start names a failed step and its exit status' \
   grep -qF 'postgres post-start exited 1' <<<"$output"
 assert 'session start tells the agent not to repair the setup' \
-  grep -qF 'do not try to repair' <<<"$output"
+  grep -qF 'Do not try to repair the setup yourself.' <<<"$output"
 
 new_repo
 record verify-doctor ok
 status=0
 run_hook --wait >/dev/null || status=$?
 assert 'wait succeeds when every step succeeded' test "$status" -eq 0
+
+# Two hooks side by side, one ok and one failed: the failure must not hide.
+new_repo
+record postgres 'failed 1'
+record verify-doctor ok
+output="$(run_hook)"
+assert 'session start reports the failed step beside a finished one' \
+  grep -qF 'postgres post-start exited 1' <<<"$output"
+assert 'session start reports the finished step beside a failed one' \
+  grep -qF 'verify-doctor post-start succeeded' <<<"$output"
+status=0
+run_hook --wait >/dev/null || status=$?
+assert 'wait fails when one of two steps failed' test "$status" -ne 0
+
+# A SIGKILL, a crash, or a reboot skips the exit trap and leaves the process
+# id of a process that is gone. That must read as stopped at once, not as a
+# ten-minute wait.
+new_repo
+sleep 0 &
+gone=$!
+wait "$gone"
+record verify-doctor "running $gone"
+output="$(run_hook)"
+assert 'session start reports a step whose process is gone as stopped' \
+  grep -qF 'verify-doctor post-start ended without an outcome' <<<"$output"
+status=0
+started=$SECONDS
+POST_START_WAIT_SECONDS=30 run_hook --wait >/dev/null || status=$?
+assert 'wait fails for a step whose process is gone' test "$status" -ne 0
+assert 'wait does not poll a step whose process is gone' test $((SECONDS - started)) -lt 5
+
+# A record with a live process id is still running.
+new_repo
+record verify-doctor "running $$"
+assert 'session start reports a step with a live process as running' \
+  grep -qF 'still running' <<<"$(run_hook)"
+
+# An empty record is unreadable, not a failure: treat it as not finished.
+new_repo
+mkdir -p "$repo/.git/wt-post-start"
+: >"$repo/.git/wt-post-start/verify-doctor"
+assert 'session start reports an empty record as still running' \
+  grep -qF 'still running' <<<"$(run_hook)"
+status=0
+output="$(POST_START_WAIT_SECONDS=1 run_hook --wait)" || status=$?
+assert 'wait keeps waiting on an empty record until the limit' \
+  grep -qF 'still running' <<<"$output"
 
 new_repo
 record verify-doctor 'failed 1'

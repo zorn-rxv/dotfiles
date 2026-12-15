@@ -12,6 +12,10 @@
 # verify-doctor already imports both .local.exs files and gitignores them, so
 # they take the place of the committed runtime.exs opt-in that
 # worktrunk/README.md describes.
+#
+# setup marks create as running, and create records ok or failed, through
+# lib/post-start-status. That is how an agent in the worktree learns that
+# setup failed, since create runs in the background.
 
 set -euo pipefail
 
@@ -57,10 +61,14 @@ case "$1" in
     for file in config/dev.local.exs config/test.local.exs; do
       if [ -e "$file" ]; then
         printf 'verify-doctor: %s already exists, so this worktree keeps the\n' "$file" >&2
-        printf 'primary databases and port. Move it aside, then run\n' >&2
-        # The backticks are literal, marking the command to run.
+        printf 'primary databases and port. Move it aside, then run these here:\n\n' >&2
+        # The backticks are literal, marking each command to run. create
+        # follows setup by hand too, or the record setup writes stays at
+        # running.
         # shellcheck disable=SC2016
-        printf '`~/.config/worktrunk/hooks/verify-doctor setup %s` here.\n' "$2" >&2
+        printf '  `~/.config/worktrunk/hooks/verify-doctor setup %s`\n' "$2" >&2
+        # shellcheck disable=SC2016
+        printf '  `~/.config/worktrunk/hooks/verify-doctor create`\n\n' >&2
         exit 1
       fi
     done

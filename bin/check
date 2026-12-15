@@ -30,14 +30,14 @@
 #                that each section runs alone and asks only for its own tool.
 #                It then runs bin/test-hexdocs-hook, because a wrong URL
 #                rewrite sends every Elixir doc fetch to the wrong page
-#                without an error. Last, it runs bin/test-worktrunk-hook,
+#                without an error. Next, it runs bin/test-worktrunk-hook,
 #                because a verify-doctor worktree that names the wrong
-#                database migrates or drops the primary checkout's data. And
+#                database migrates or drops the primary checkout's data. Then
 #                it runs bin/test-dispatch-scripts, because a wrong
 #                "releasable" lets dispatch delete commits GitHub never got.
-#                Then bin/test-post-start-status, because a missed setup
-#                failure sends an agent to debug tests against databases
-#                that were never set up.
+#                Last, it runs bin/test-post-start-status, because a missed
+#                setup failure sends an agent to debug tests against missing
+#                databases.
 #   skills     — bin/check-skills over claude/skills. A skill whose
 #                frontmatter is malformed never activates and never says so,
 #                which makes it the failure most worth automating.
@@ -197,7 +197,7 @@ check_shell() {
   printf '\n==> test-hexdocs-hook: WebFetch URL rewrite\n'
   ./bin/test-hexdocs-hook || failed=1
 
-  printf '\n==> test-worktrunk-hook: verify-doctor worktree setup, create, and drop, and the post-start record\n'
+  printf '\n==> test-worktrunk-hook: verify-doctor worktree setup, create, drop, and post-start record\n'
   ./bin/test-worktrunk-hook || failed=1
 
   printf '\n==> test-dispatch-scripts: dispatch status and preflight verdicts\n'

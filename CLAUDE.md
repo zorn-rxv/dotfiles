@@ -29,7 +29,7 @@ The individual tests can run alone: `bin/check-skills` (and `bin/check-skills --
 - `bin/link` uses one `link_path` helper for every file. A new config category is a new `link_path` call there. It never overwrites a real file or directory, and `bin/test-link` checks that against a throwaway `HOME`. It also sets `core.hooksPath` to `githooks/`, which runs the Betterleaks pre-commit scan.
 - A hook script goes in `claude/hooks/` and is registered in `claude/settings.json` by its `~/.claude/hooks/` path. `bin/test-link` fails when a registered hook does not resolve to a linked script.
 - The `shell` section finds bash scripts by shebang under `bin/`, `claude/`, `worktrunk/hooks/`, and `githooks/`, so a new script is linted without registration. It also runs `bin/test-check`, `bin/test-hexdocs-hook`, `bin/test-worktrunk-hook`, `bin/test-dispatch-scripts`, `bin/test-post-start-status`, and `bin/test-watch-pr-feedback`.
-- The `skills` section runs `bin/check-skills` and `bin/test-pr-triage`. A test written in Python goes there, because that section is the one that requires `python3`.
+- The `skills` section runs `bin/check-skills` and `bin/test-pr-triage`. A test written in Python goes there, because that section requires `python3`.
 - Each CI job name in `.github/workflows/ci.yml` is a required status check on the `protect-main` ruleset. Renaming or adding a job means updating the ruleset too, or the check silently stops being required. A new `bin/check` section also needs its own job, and `bin/test-check` verifies that each section asks only for its own tool.
 - CI installs its tools at a pinned version with a SHA-256 checksum. A version bump must update the checksum with it.
 

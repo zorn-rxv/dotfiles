@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run pr-triage's pr_facts.py against a fake `gh` and check the states it sets.
 
-The script owns every rule that turns GitHub data into a state and a tier, and
-the report trusts those fields as given. A wrong state hides a PR the user
+The script owns every rule that turns GitHub data into a state and a tier.
+The report trusts those fields as given. A wrong state hides a PR the user
 should act on, or sends them to answer feedback that is only an approval.
 
 A fake `gh` on PATH stands in for the real one. It answers `api user`, `api
@@ -49,12 +49,8 @@ def user(name):
     return {"__typename": "User", "login": name}
 
 
-def bot(name):
-    return {"__typename": "Bot", "login": name}
-
-
 def connection(nodes, truncated=False):
-    """A `last:` connection; `truncated` marks one that hit its limit."""
+    """A `last:` connection. `truncated` marks one that hit its limit."""
     return {"pageInfo": {"hasPreviousPage": truncated}, "nodes": nodes}
 
 
@@ -64,7 +60,7 @@ def review(author, state, hour, body=""):
 
 
 def comment(author, hour, body="a comment", state=None):
-    node = {"author": author if isinstance(author, dict) else user(author),
+    node = {"author": user(author),
             "createdAt": at(hour), "body": body,
             "url": f"https://example.test/comment/{hour}"}
     if state:
@@ -83,7 +79,7 @@ def pr(number=1, author=ME, review_decision="APPROVED", ci="SUCCESS",
     """An open PR as the GraphQL query returns it.
 
     `truncated` names the connections that hit their limit: any of
-    reviews, comments, commits.
+    reviews, comments, commits, threads.
     """
     rollup = {"state": ci} if ci else None
     return {
@@ -96,7 +92,8 @@ def pr(number=1, author=ME, review_decision="APPROVED", ci="SUCCESS",
             "commits" in truncated)},
         "reviews": connection(list(reviews), "reviews" in truncated),
         "comments": connection(list(comments), "comments" in truncated),
-        "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": list(threads)},
+        "reviewThreads": {"pageInfo": {"hasNextPage": "threads" in truncated},
+                          "nodes": list(threads)},
     }
 
 
@@ -142,10 +139,13 @@ class MergeWhenNoReviewIsRequired(unittest.TestCase):
         self.assertEqual(record["state"], "ready-to-merge")
 
     def test_null_review_decision_with_changes_requested_is_not_ready(self):
-        # GitHub reports null even when changes are requested, if no review
-        # is required. One approval must not outweigh another reviewer's block.
         record = only_pr(pr(review_decision=None, reviews=[
             review("sam", "APPROVED", 2), review("ana", "CHANGES_REQUESTED", 3)]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
+    def test_optional_approval_does_not_satisfy_a_required_review(self):
+        record = only_pr(pr(review_decision="REVIEW_REQUIRED",
+                            reviews=[review("sam", "APPROVED", 2)]))
         self.assertEqual(record["state"], "waiting-on-review")
 
 
@@ -163,19 +163,34 @@ class ApprovalIsNotFeedback(unittest.TestCase):
         self.assertEqual(record["state"], "feedback")
         self.assertEqual(record["tier"], "red")
 
+    def test_changes_requested_body_is_feedback(self):
+        record = only_pr(pr(review_decision="CHANGES_REQUESTED", reviews=[
+            review("ana", "CHANGES_REQUESTED", 3, body="Please add a test.")]))
+        self.assertEqual(record["state"], "feedback")
+
+    def test_dismissed_review_body_is_not_feedback(self):
+        # GitHub dismisses a stale approval after a push, and its "LGTM"
+        # body asks for nothing more than it did before.
+        record = only_pr(pr(reviews=[
+            review("sam", "DISMISSED", 2, body="LGTM"), review("ana", "APPROVED", 3)]))
+        self.assertEqual(record["new_comments"], [])
+        self.assertEqual(record["state"], "ready-to-merge")
+
 
 class TrueLastSpeaker(unittest.TestCase):
     """#94: truncated lists warn, and a pending reply is not a reply."""
 
     def test_each_truncated_list_adds_a_warning(self):
         facts = run_facts(pr(
-            number=7, truncated=("reviews", "comments", "commits"),
+            number=7, truncated=("reviews", "comments", "commits", "threads"),
             threads=[thread([comment("sam", 2)], truncated=True)]))
-        warnings = "\n".join(facts["warnings"])
-        for what in ("reviews", "PR comments", "commits", "comments in a review thread"):
-            self.assertIn(f"#7: more than", warnings)
-            self.assertIn(what, warnings)
-        self.assertEqual(len(facts["warnings"]), 4)
+        self.assertEqual(sorted(facts["warnings"]), [
+            "#7: more than 30 PR comments; only the newest 30 were read",
+            "#7: more than 30 comments in a review thread; only the newest 30 were read",
+            "#7: more than 50 commits; only the newest 50 were read",
+            "#7: more than 50 review threads; only the first 50 were read",
+            "#7: more than 50 reviews; only the newest 50 were read",
+        ])
 
     def test_untruncated_lists_add_no_warning(self):
         facts = run_facts(pr(threads=[thread([comment("sam", 2)])]))

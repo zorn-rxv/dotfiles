@@ -19,6 +19,12 @@ Rules this script encodes, and why:
 - "Since my last activity" means since the user's latest review, review
   reply, or PR comment. Commits are left out on purpose: pushing code does
   not answer a question asked in a thread.
+- A pending review comment is not a reply. It stays a draft until its
+  review is submitted, and no one else can see it.
+- Only COMMENTED and CHANGES_REQUESTED review bodies are feedback. An
+  approval's "LGTM, nice work" asks nothing of the author.
+- When the base branch requires no review, one approval is enough to merge,
+  unless another reviewer's latest review requests changes.
 """
 
 import json
@@ -31,33 +37,38 @@ from datetime import datetime, timezone
 STALE_DAYS = 7
 EXCERPT_CHARS = 400
 
+# How many items the query reads from each list. They are passed to the query
+# as variables, so the warnings and the query cannot disagree.
+PAGE = {"prs": 50, "commits": 50, "reviews": 50, "comments": 30, "threads": 50, "threadComments": 30}
+
 QUERY = """
-query($owner: String!, $name: String!) {
+query($owner: String!, $name: String!, $prs: Int!, $commits: Int!, $reviews: Int!,
+      $comments: Int!, $threads: Int!, $threadComments: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
+    pullRequests(states: OPEN, first: $prs, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage }
       nodes {
         number title url isDraft createdAt updatedAt
         mergeable reviewDecision baseRefName headRefOid
         author { __typename login }
-        commits(last: 50) {
+        commits(last: $commits) {
           totalCount
           pageInfo { hasPreviousPage }
           nodes { commit { committedDate statusCheckRollup { state } } }
         }
-        reviews(last: 50) {
+        reviews(last: $reviews) {
           pageInfo { hasPreviousPage }
           nodes { author { __typename login } state submittedAt body url }
         }
-        comments(last: 30) {
+        comments(last: $comments) {
           pageInfo { hasPreviousPage }
           nodes { author { __typename login } createdAt body url }
         }
-        reviewThreads(first: 50) {
+        reviewThreads(first: $threads) {
           pageInfo { hasNextPage }
           nodes {
             isResolved isOutdated path line
-            comments(last: 30) {
+            comments(last: $threadComments) {
               pageInfo { hasPreviousPage }
               nodes { author { __typename login } createdAt body url state }
             }
@@ -142,33 +153,39 @@ def facts_for(repo, pr, me, now, warnings):
     ci = rollup["state"] if rollup else None
     behind_by, merge_base_age_days = drift(repo, pr, now)
 
-    # Every list but the threads is read from its newest end, so a cut-off
-    # list loses the oldest items. Those can still hold the user's last
-    # activity, so each cut is reported rather than passed over in silence.
+    # The list of review threads is read from its oldest end. Every other list
+    # is read from its newest end, so a cut-off list loses its oldest items.
+    # Those can still hold the user's last activity, so each cut adds a warning.
     number = pr["number"]
     if pr["reviewThreads"]["pageInfo"]["hasNextPage"]:
-        warnings.append(f"#{number}: more than 50 review threads; only the first 50 were read")
-    for key, what, limit in (("commits", "commits", 50), ("reviews", "reviews", 50), ("comments", "PR comments", 30)):
+        warnings.append(f"#{number}: more than {PAGE['threads']} review threads; "
+                        f"only the first {PAGE['threads']} were read")
+    for key, what in (("commits", "commits"), ("reviews", "reviews"), ("comments", "PR comments")):
         if pr[key]["pageInfo"]["hasPreviousPage"]:
-            warnings.append(f"#{number}: more than {limit} {what}; only the newest {limit} were read")
+            warnings.append(f"#{number}: more than {PAGE[key]} {what}; only the newest {PAGE[key]} were read")
     if any(t["comments"]["pageInfo"]["hasPreviousPage"] for t in pr["reviewThreads"]["nodes"]):
-        warnings.append(f"#{number}: more than 30 comments in a review thread; only the newest 30 were read")
+        limit = PAGE["threadComments"]
+        warnings.append(f"#{number}: more than {limit} comments in a review thread; "
+                        f"only the newest {limit} were read")
 
     reviews = pr["reviews"]["nodes"]
     issue_comments = human_comments(pr["comments"]["nodes"])
-    threads = pr["reviewThreads"]["nodes"]
+    threads = [
+        {**thread, "comments": human_comments(submitted(thread["comments"]["nodes"]))}
+        for thread in pr["reviewThreads"]["nodes"]
+    ]
 
     # The user's latest activity: any review, thread reply, or PR comment.
     my_times = [parse_time(r["submittedAt"]) for r in reviews if login(r["author"]) == me and r["submittedAt"]]
     my_times += [parse_time(c["createdAt"]) for c in issue_comments if login(c["author"]) == me]
     for thread in threads:
-        my_times += [parse_time(c["createdAt"]) for c in submitted(thread["comments"]["nodes"]) if login(c["author"]) == me]
+        my_times += [parse_time(c["createdAt"]) for c in thread["comments"] if login(c["author"]) == me]
     my_last = max(my_times) if my_times else None
 
     # Threads whose last human word belongs to someone other than the user.
     waiting_threads = []
     for thread in threads:
-        comments = human_comments(submitted(thread["comments"]["nodes"]))
+        comments = thread["comments"]
         if not comments or thread["isResolved"]:
             continue
         participants = {login(c["author"]) for c in comments}
@@ -189,8 +206,8 @@ def facts_for(repo, pr, me, now, warnings):
         })
 
     # Top-level PR comments and review bodies from others since the user last
-    # spoke. An approval's body ("LGTM, nice work") asks nothing of the
-    # author, so only COMMENTED and CHANGES_REQUESTED bodies count.
+    # spoke. Only COMMENTED and CHANGES_REQUESTED bodies count, as the header
+    # explains.
     top_level = [
         {"author": login(c["author"]), "at": c["createdAt"], "excerpt": excerpt(c["body"]), "url": c["url"]}
         for c in issue_comments
@@ -200,7 +217,7 @@ def facts_for(repo, pr, me, now, warnings):
         {"author": login(r["author"]), "at": r["submittedAt"], "review_state": r["state"],
          "excerpt": excerpt(r["body"]), "url": r["url"]}
         for r in reviews
-        if is_human(r["author"]) and login(r["author"]) != me and r["state"] != "APPROVED"
+        if is_human(r["author"]) and login(r["author"]) != me and r["state"] in ("COMMENTED", "CHANGES_REQUESTED")
         and (r["body"] or "").strip() and r["submittedAt"]
     ]
     new_comments = sorted(
@@ -250,8 +267,9 @@ def facts_for(repo, pr, me, now, warnings):
     blocked = "conflicts" in flags or "ci-failing" in flags
 
     # GitHub reports a null reviewDecision when the base branch requires no
-    # review, even after a teammate approves or requests changes. There, an
-    # approval is enough, unless another reviewer's latest review blocks it.
+    # review, even after a teammate approves or requests changes. In that
+    # case, an approval is enough unless another reviewer's latest review
+    # blocks it.
     approved = pr["reviewDecision"] == "APPROVED" or (
         pr["reviewDecision"] is None and bool(approved_by) and not changes_requested_by
     )
@@ -264,8 +282,8 @@ def facts_for(repo, pr, me, now, warnings):
             state = "feedback"
         elif blocked:
             state = "blocked"
-        # A null ci means the head commit has no checks at all, as in a repo
-        # with no CI, so there is nothing to wait for.
+        # A null ci means the head commit has no checks, so there is nothing
+        # to wait for.
         elif approved and ci in ("SUCCESS", None) and pr["mergeable"] == "MERGEABLE":
             state = "ready-to-merge"
         else:
@@ -328,11 +346,12 @@ def main():
     me = gh("api", "user", "-q", ".login").strip()
     now = datetime.now(timezone.utc)
 
-    data = json.loads(gh("api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}", "-F", f"name={name}"))
+    page_args = [arg for key, size in PAGE.items() for arg in ("-F", f"{key}={size}")]
+    data = json.loads(gh("api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}", "-F", f"name={name}", *page_args))
     prs = data["data"]["repository"]["pullRequests"]
     warnings = []
     if prs["pageInfo"]["hasNextPage"]:
-        warnings.append("more than 50 open PRs; only the 50 newest were read")
+        warnings.append(f"more than {PAGE['prs']} open PRs; only the {PAGE['prs']} newest were read")
 
     records = [facts_for(repo, pr, me, now, warnings) for pr in prs["nodes"]]
     print(json.dumps({

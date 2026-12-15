@@ -24,6 +24,19 @@ claude() {
 # fails with "=== not found". Nobody here uses `=cmd` on purpose.
 unsetopt EQUALS
 
+# Claude Code writes bash, and two zsh defaults make its commands fail. An
+# unquoted `$FILES` stays one word instead of splitting. A glob that matches
+# nothing, such as `exec=[$X]`, fails instead of passing through as literal
+# text. Unlike EQUALS, both options change what correct zsh code does, and
+# this file loads in every zsh. The Bash tool runs each command as `zsh -c`,
+# and Claude Code passes CLAUDECODE to every process it starts. So the check
+# below matches any `zsh -c` in a Claude session, and files sourced into one.
+# A zsh script file has an empty ZSH_EXECUTION_STRING, so it keeps zsh rules.
+if [ -n "$CLAUDECODE" ] && [ -n "$ZSH_EXECUTION_STRING" ]; then
+  setopt SH_WORD_SPLIT
+  unsetopt NOMATCH
+fi
+
 # The local Postgres accepts the default dev login. Set it here so an agent's
 # psql reaches a worktree's database without a password prompt. The
 # verify-doctor worktree hook sets the same pair for its own commands.

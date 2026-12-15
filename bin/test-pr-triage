@@ -54,9 +54,10 @@ def connection(nodes, truncated=False):
     return {"pageInfo": {"hasPreviousPage": truncated}, "nodes": nodes}
 
 
-def review(author, state, hour, body=""):
-    return {"author": user(author), "state": state, "submittedAt": at(hour),
-            "body": body, "url": f"https://example.test/review/{author}/{hour}"}
+def review(author, state, hour, body="", association="MEMBER"):
+    return {"author": user(author), "authorAssociation": association, "state": state,
+            "submittedAt": at(hour), "body": body,
+            "url": f"https://example.test/review/{author}/{hour}"}
 
 
 def comment(author, hour, body="a comment", state=None):
@@ -75,21 +76,26 @@ def thread(comments, truncated=False, resolved=False):
 
 def pr(number=1, author=ME, review_decision="APPROVED", ci="SUCCESS",
        reviews=(), comments=(), threads=(), draft=False, mergeable="MERGEABLE",
-       truncated=()):
+       truncated=(), earlier_ci=()):
     """An open PR as the GraphQL query returns it.
 
+    `ci` is the head commit's rollup state, and `earlier_ci` holds one per
+    earlier commit, oldest first. None stands for a commit with no rollup.
     `truncated` names the connections that hit their limit: any of
     reviews, comments, commits, threads.
     """
-    rollup = {"state": ci} if ci else None
+    def commit(hour, state):
+        rollup = {"state": state} if state else None
+        return {"commit": {"committedDate": at(hour), "statusCheckRollup": rollup}}
+
+    states = [*earlier_ci, ci]
+    commits = [commit(hour + 1, state) for hour, state in enumerate(states)]
     return {
         "number": number, "title": f"PR {number}", "url": f"https://example.test/pull/{number}",
         "isDraft": draft, "createdAt": T0, "updatedAt": T0,
         "mergeable": mergeable, "reviewDecision": review_decision,
         "baseRefName": "main", "headRefOid": "abc123", "author": user(author),
-        "commits": {"totalCount": 1, **connection(
-            [{"commit": {"committedDate": at(1), "statusCheckRollup": rollup}}],
-            "commits" in truncated)},
+        "commits": {"totalCount": len(commits), **connection(commits, "commits" in truncated)},
         "reviews": connection(list(reviews), "reviews" in truncated),
         "comments": connection(list(comments), "comments" in truncated),
         "reviewThreads": {"pageInfo": {"hasNextPage": "threads" in truncated},
@@ -138,6 +144,17 @@ class MergeWhenNoReviewIsRequired(unittest.TestCase):
         record = only_pr(pr(ci=None, reviews=[review("sam", "APPROVED", 2)]))
         self.assertEqual(record["state"], "ready-to-merge")
 
+    def test_head_commit_waiting_for_its_checks_is_not_ready(self):
+        # Right after a push, the new head has no rollup until Actions
+        # registers its checks. The earlier commits show the repo has CI.
+        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], reviews=[review("sam", "APPROVED", 5)]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
+    def test_approval_from_outside_the_team_is_not_enough(self):
+        record = only_pr(pr(review_decision=None, reviews=[
+            review("drive-by", "APPROVED", 2, association="CONTRIBUTOR")]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
     def test_null_review_decision_with_changes_requested_is_not_ready(self):
         record = only_pr(pr(review_decision=None, reviews=[
             review("sam", "APPROVED", 2), review("ana", "CHANGES_REQUESTED", 3)]))
@@ -167,6 +184,13 @@ class ApprovalIsNotFeedback(unittest.TestCase):
         record = only_pr(pr(review_decision="CHANGES_REQUESTED", reviews=[
             review("ana", "CHANGES_REQUESTED", 3, body="Please add a test.")]))
         self.assertEqual(record["state"], "feedback")
+
+    def test_approval_body_is_kept_as_a_note_for_the_merge_line(self):
+        record = only_pr(pr(reviews=[
+            review("sam", "APPROVED", 2, body="Hold until the upstream fix ships."),
+            review("ana", "APPROVED", 3)]))
+        self.assertEqual([(n["author"], n["excerpt"]) for n in record["approval_notes"]],
+                         [("sam", "Hold until the upstream fix ships.")])
 
     def test_dismissed_review_body_is_not_feedback(self):
         # GitHub dismisses a stale approval after a push, and its "LGTM"

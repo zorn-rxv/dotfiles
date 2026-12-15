@@ -22,9 +22,15 @@ Rules this script encodes, and why:
 - A pending review comment is not a reply. It stays a draft until its
   review is submitted, and no one else can see it.
 - Only COMMENTED and CHANGES_REQUESTED review bodies are feedback. An
-  approval's "LGTM, nice work" asks nothing of the author.
-- When the base branch requires no review, one approval is enough to merge,
-  unless another reviewer's latest review requests changes.
+  approval's "LGTM, nice work" asks nothing of the author. Approval bodies go
+  in `approval_notes` instead, because one can still name a hold on merging.
+- When the base branch requires no review, one approval from someone with
+  write access is enough to merge, unless another reviewer's latest review
+  requests changes. GitHub counts only those approvals, so a drive-by
+  approval from outside the team does not.
+- A head commit with no checks is ready only when no commit on the PR has
+  any. Right after a push, the new head has none until CI registers its
+  checks.
 """
 
 import json
@@ -36,6 +42,9 @@ from datetime import datetime, timezone
 # flag. Commit counts alone mislead: ten commits can land on main in an hour.
 STALE_DAYS = 7
 EXCERPT_CHARS = 400
+
+# Review authors whose approval GitHub counts: people with write access.
+TEAM_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
 # How many items the query reads from each list. They are passed to the query
 # as variables, so the warnings and the query cannot disagree.
@@ -58,7 +67,7 @@ query($owner: String!, $name: String!, $prs: Int!, $commits: Int!, $reviews: Int
         }
         reviews(last: $reviews) {
           pageInfo { hasPreviousPage }
-          nodes { author { __typename login } state submittedAt body url }
+          nodes { author { __typename login } authorAssociation state submittedAt body url }
         }
         comments(last: $comments) {
           pageInfo { hasPreviousPage }
@@ -230,6 +239,16 @@ def facts_for(repo, pr, me, now, warnings):
 
     decisive = latest_by_reviewer(reviews, decisive_only=True)
     approved_by = sorted(r for r, rv in decisive.items() if rv["state"] == "APPROVED" and r != author)
+    team_approved = any(
+        rv["state"] == "APPROVED" and r != author and rv["authorAssociation"] in TEAM_ASSOCIATIONS
+        for r, rv in decisive.items()
+    )
+    approval_notes = [
+        {"author": login(r["author"]), "at": r["submittedAt"], "excerpt": excerpt(r["body"]), "url": r["url"]}
+        for r in reviews
+        if is_human(r["author"]) and login(r["author"]) != me and r["state"] == "APPROVED"
+        and (r["body"] or "").strip() and r["submittedAt"]
+    ]
     changes_requested_by = sorted(r for r, rv in decisive.items() if rv["state"] == "CHANGES_REQUESTED")
 
     flags = []
@@ -262,16 +281,20 @@ def facts_for(repo, pr, me, now, warnings):
         "flags": flags,
         "waiting_threads": waiting_threads,
         "new_comments": new_comments,
+        "approval_notes": approval_notes,
     }
 
     blocked = "conflicts" in flags or "ci-failing" in flags
+    # A null ci is a pass only in a PR whose commits never had checks, as in
+    # a repo with no CI. Otherwise the head's checks have not registered yet.
+    ci_passed = ci == "SUCCESS" or (ci is None and not any(c["statusCheckRollup"] for c in commits))
 
     # GitHub reports a null reviewDecision when the base branch requires no
     # review, even after a teammate approves or requests changes. In that
     # case, an approval is enough unless another reviewer's latest review
     # blocks it.
     approved = pr["reviewDecision"] == "APPROVED" or (
-        pr["reviewDecision"] is None and bool(approved_by) and not changes_requested_by
+        pr["reviewDecision"] is None and team_approved and not changes_requested_by
     )
 
     if mine:
@@ -282,9 +305,7 @@ def facts_for(repo, pr, me, now, warnings):
             state = "feedback"
         elif blocked:
             state = "blocked"
-        # A null ci means the head commit has no checks, so there is nothing
-        # to wait for.
-        elif approved and ci in ("SUCCESS", None) and pr["mergeable"] == "MERGEABLE":
+        elif approved and ci_passed and pr["mergeable"] == "MERGEABLE":
             state = "ready-to-merge"
         else:
             state = "waiting-on-review"

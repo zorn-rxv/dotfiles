@@ -194,7 +194,7 @@ check_shell() {
   printf '\n==> test-hexdocs-hook: WebFetch URL rewrite\n'
   ./bin/test-hexdocs-hook || failed=1
 
-  printf '\n==> test-worktrunk-hook: verify-doctor worktree setup and drop\n'
+  printf '\n==> test-worktrunk-hook: verify-doctor worktree setup, create, and drop\n'
   ./bin/test-worktrunk-hook || failed=1
 
   printf '\n==> test-dispatch-scripts: dispatch status and preflight verdicts\n'

@@ -120,11 +120,9 @@ EOF
       printf 'verify-doctor: no .local.exs files; setup must run first\n' >&2
       exit 1
     fi
-    # setup cloned deps from the primary checkout, whose mix.lock can differ
-    # from this branch's in either direction. Mix then stops on a lock
-    # mismatch before it touches a database. The clone is copy-on-write, so
-    # the fetch changes only this worktree's copy and downloads only what
-    # differs.
+    # The setup step cloned deps from the primary checkout, whose mix.lock can
+    # differ from this branch's. Mix then stops ecto.setup on a lock mismatch.
+    # The fetch changes only this worktree's copy.
     mix deps.get
     mix ecto.setup
     MIX_ENV="test" mix ecto.create

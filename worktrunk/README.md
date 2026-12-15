@@ -97,10 +97,10 @@ The app makes four changes in its own repo. [zorn/flick#194](https://github.com/
 verify-doctor is a team repo, and only this machine uses worktrees with it. So nothing is committed there. Instead, a `[projects."github.com/*/verify-doctor"]` section in [`config.toml`](config.toml) runs [`hooks/verify-doctor`](hooks/verify-doctor) after the global hooks:
 
 - **`setup`**, in `pre-start`, clones the build state from the primary checkout. It writes the worktree's database names to `config/dev.local.exs` and `config/test.local.exs`. verify-doctor already imports and gitignores both. `runtime.exs` reads `PORT` after those files, so `dev.local.exs` sets that variable rather than the endpoint's port. The test database keeps the `MIX_TEST_PARTITION` suffix. Setup refuses to overwrite a `.local.exs` file that is already there.
-- **`create`**, in `post-start`, creates, migrates, and seeds the databases.
+- **`create`**, in `post-start`, fetches the branch's deps, then creates, migrates, and seeds the databases. The fetch comes first because the deps cloned from the primary checkout follow its `mix.lock`, and Mix refuses to set up the databases when the branch's lock differs.
 - **`drop`**, in `pre-remove`, drops both databases with `dropdb` by exact name. It never uses `mix ecto.drop`. That command follows the `.local.exs` files, so it would drop the primary databases if those files were gone. It stores its names under its own keys, so `hooks/postgres drop` finds nothing to do here. Off the branch that stored the names, it stops and names the branch to switch back to. It drops only the base test database, so a partitioned one, such as `_seeds` from a local `MIX_TEST_PARTITION` run, stays until you drop it by hand.
 
-`bin/test-worktrunk-hook` covers `setup` and `drop`.
+`bin/test-worktrunk-hook` covers `setup`, `drop`, and the order of the commands in `create`.
 
 ## What is here
 

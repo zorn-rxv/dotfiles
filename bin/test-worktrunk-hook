@@ -22,7 +22,8 @@ trap 'rm -rf "$scratch"' EXIT
 # the current branch, and fails as it does on a detached HEAD. Its `step eval`
 # returns fixed names and port for the one branch every case uses. `dropdb`
 # logs its arguments, and fails when FAKE_DROPDB_FAIL is set, as with
-# Postgres down.
+# Postgres down. `mix` logs its arguments, so a case can check the order of
+# the commands create runs.
 mkdir -p "$scratch/bin"
 cat >"$scratch/bin/wt" <<'FAKE'
 #!/usr/bin/env bash
@@ -60,7 +61,11 @@ cat >"$scratch/bin/dropdb" <<'FAKE'
 [ -z "${FAKE_DROPDB_FAIL:-}" ] || exit 1
 printf '%s\n' "$*" >>"$FAKE_DROPPED"
 FAKE
-chmod +x "$scratch/bin/wt" "$scratch/bin/dropdb"
+cat >"$scratch/bin/mix" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_MIX_CALLS"
+FAKE
+chmod +x "$scratch/bin/wt" "$scratch/bin/dropdb" "$scratch/bin/mix"
 
 failed=0
 case_number=0
@@ -72,11 +77,13 @@ new_case() {
   primary="$scratch/$case_number/primary"
   worktree="$scratch/$case_number/worktree"
   export FAKE_DROPPED="$scratch/$case_number/dropped"
+  export FAKE_MIX_CALLS="$scratch/$case_number/mix-calls"
   mkdir -p "$primary" "$worktree/config"
   git init -q -b feature-x "$worktree"
   git -C "$worktree" -c user.name=test -c user.email=test@example.com \
     commit -q --allow-empty -m init
   : >"$FAKE_DROPPED"
+  : >"$FAKE_MIX_CALLS"
   # The global pre-start hook writes this before the verify-doctor one runs.
   printf 'PORT=12345\n' >"$worktree/.env.worktree"
 }
@@ -157,6 +164,17 @@ for existing in dev.local.exs test.local.exs; do
   assert "setup copies and stores nothing when $existing already exists" \
     test -z "$(stored_names)"
 done
+
+# The deps setup clones come from the primary checkout, whose mix.lock can
+# differ from the branch's. Mix then refuses ecto.setup, and the worktree
+# never gets its databases, so create must fetch the branch's deps first.
+new_case
+run_hook setup "$primary" >/dev/null
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create succeeds' test "$status" -eq 0
+assert 'create fetches deps before it sets up the databases' \
+  test "$(head -n 2 "$FAKE_MIX_CALLS")" = "$(printf 'deps.get\necto.setup')"
 
 dropped_names() {
   awk '{ print $NF }' "$FAKE_DROPPED"

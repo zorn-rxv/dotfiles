@@ -38,10 +38,11 @@ post_start_pending() {
 
 # A process's start time. A process id alone can pass for a dead step once
 # the system hands it to another process, as after a reboot.
-# claude/hooks/post-start-status.sh reads the time the same way.
+# claude/hooks/post-start-status.sh reads the time the same way. The fixed
+# locale and zone keep the text the same across shells.
 post_start_started() {
   local started
-  started="$(ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+  started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null)" || return 1
   read -r started <<<"$started"
   printf '%s\n' "$started"
 }
@@ -50,18 +51,36 @@ post_start_started() {
 # let a reader tell a step that is still working from one that died without
 # its exit trap.
 post_start_begin() {
-  local state="" pid="" started=""
-  read -r state pid started 2>/dev/null <"$(post_start_file "$1")" || true
+  local file lock tries=0 state="" pid="" started=""
+  file="$(post_start_file "$1")"
+  lock="$file.lock"
+  mkdir -p "${file%/*}"
+  # Two runs that read the record at once would both pass the check below.
+  # mkdir is atomic, so it claims the record for the read and the write. The
+  # claim lasts milliseconds, so two seconds of retries is ample.
+  until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 20 ]; then
+      printf '%s: could not claim the post-start record. If no create is\n' "$1" >&2
+      printf 'running, remove %s and run create again.\n' "$lock" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+
+  read -r state pid started 2>/dev/null <"$file" || true
   # A second run beside a live one would race it for the databases and for
   # the record. So it stops, and leaves the record to the first run.
   if [ "$state" = running ] && [ "$pid" != "$$" ] && [ -n "$started" ] &&
     [ "$(post_start_started "$pid" || true)" = "$started" ]; then
+    rmdir "$lock"
     printf '%s: post-start is already running as process %s\n' "$1" "$pid" >&2
     exit 1
   fi
 
   post_start_name="$1"
   post_start_write "$1" "running $$ $(post_start_started "$$")"
+  rmdir "$lock"
   # After a fatal signal, bash runs the EXIT trap with status 0. These traps
   # exit with the shell's own signal status, so the record says failed.
   trap 'exit 129' HUP

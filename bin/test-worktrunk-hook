@@ -281,6 +281,19 @@ assert 'a stopped second create leaves the record alone' \
 wait || true
 assert 'the rerun records ok' test "$(post_start_state verify-doctor)" = ok
 
+# Two creates that read the record at once would both pass the guard, so each
+# claims the record first. While the claim is held, create stops and leaves
+# the record alone.
+new_case
+run_hook setup "$primary" >/dev/null
+before="$(post_start_state verify-doctor)"
+mkdir "$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor.lock"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create stops while another run holds the claim' test "$status" -ne 0
+assert 'create leaves the record alone without the claim' \
+  test "$(post_start_state verify-doctor)" = "$before"
+
 # After a reboot, the process id in a record can belong to an unrelated
 # process. Its start time differs, so it must not block a rerun.
 new_case

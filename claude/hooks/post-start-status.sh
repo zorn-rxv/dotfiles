@@ -21,59 +21,68 @@ git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null)" || exit 0
 records="$git_dir/wt-post-start"
 [ -d "$records" ] || exit 0
 
-# Ten minutes covers a fresh deps fetch and a seed. A step still running then
-# is stuck, not slow. Tests shorten it.
-limit="${POST_START_WAIT_SECONDS:-600}"
+# Nine minutes covers a fresh deps fetch and a seed. A step still running
+# then is stuck, not slow. Tests shorten it.
+limit="${POST_START_WAIT_SECONDS:-540}"
 minutes=$(((limit + 59) / 60))
-# The Bash tool stops a command after two minutes unless told otherwise, so
-# the agent must ask for a timeout past the limit.
+# The Bash tool stops a command after two minutes unless told otherwise, and
+# allows at most ten. The limit plus a minute stays inside that.
 timeout_ms=$(((limit + 60) * 1000))
 
-# wt starts post-start seconds after pre-start, so a pending record this old
-# means post-start never started.
-pending_grace=120
-
 # As in worktrunk/hooks/lib/post-start-status: a process id passes for the
-# step only while the process with it has the recorded start time.
+# step only while the process with it has the recorded start time. The fixed
+# locale and zone keep the text the same across shells.
 started_at() {
   local started
-  started="$(ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+  started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null)" || return 1
   read -r started <<<"$started"
   printf '%s\n' "$started"
 }
 
-# One `<hook> <state> [exit status]` line per record. A record that can no
-# longer change gets a state of its own, so nothing waits on it:
-#   stopped  `running`, but its process is gone. A SIGKILL, a crash, or a
-#            reboot skips the hook's exit trap.
-#   unstarted  `pending` past the grace period.
+# One `<state> [exit status]` line for a record. A record that can no longer
+# change gets a state of its own, so nothing waits on it:
+#   stopped    `running`, but its process is gone. A SIGKILL, a crash, or a
+#              reboot skips the hook's exit trap.
+#   unstarted  `pending` for longer than the wait limit. A repo's own
+#              pre-start steps run after the one that wrote it, so a shorter
+#              grace would call a slow pre-start a failure.
 # An unreadable record reads as `unknown`, and counts as not finished yet.
+state_of() {
+  local file="$1" line state="" first="" rest=""
+  line="$(cat "$file" 2>/dev/null || true)"
+  read -r state first rest <<<"$line" || true
+  case "$state" in
+    running)
+      if [ -z "$first" ]; then
+        state=unknown
+      elif [ -z "$rest" ] || [ "$(started_at "$first" || true)" != "$rest" ]; then
+        # The step can finish between the read and the process check. Only a
+        # record that still holds the same running line has lost its process.
+        if [ "$(cat "$file" 2>/dev/null || true)" != "$line" ]; then
+          state_of "$file"
+          return
+        fi
+        state=stopped
+      fi
+      ;;
+    pending)
+      if [[ ! "$first" =~ ^[0-9]+$ ]]; then
+        state=unknown
+      elif [ $(($(date +%s) - first)) -ge "$limit" ]; then
+        state=unstarted
+      fi
+      ;;
+  esac
+  printf '%s %s\n' "${state:-unknown}" "$first"
+}
+
+# One `<hook> <state> [exit status]` line per record.
 states() {
-  local file state first rest
+  local file
   for file in "$records"/*; do
     [ -f "$file" ] || continue
     case "$file" in *.tmp.*) continue ;; esac
-    state=""
-    first=""
-    rest=""
-    read -r state first rest <"$file" || true
-    case "$state" in
-      running)
-        if [ -z "$first" ]; then
-          state=unknown
-        elif [ -z "$rest" ] || [ "$(started_at "$first" || true)" != "$rest" ]; then
-          state=stopped
-        fi
-        ;;
-      pending)
-        if [[ ! "$first" =~ ^[0-9]+$ ]]; then
-          state=unknown
-        elif [ $(($(date +%s) - first)) -ge "$pending_grace" ]; then
-          state=unstarted
-        fi
-        ;;
-    esac
-    printf '%s %s %s\n' "${file##*/}" "${state:-unknown}" "$first"
+    printf '%s %s\n' "${file##*/}" "$(state_of "$file")"
   done
 }
 

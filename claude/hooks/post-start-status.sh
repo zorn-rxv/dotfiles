@@ -41,7 +41,9 @@ started_at() {
 
 # As in worktrunk/hooks/lib/post-start-status: a record with no start time,
 # as where ps cannot report one, is not live. A process id alone could
-# belong to an unrelated process after a reboot, and pass for the step.
+# belong to an unrelated process after a reboot, and pass for the step. On a
+# host where ps reports no start time, a live step therefore reads as
+# stopped. That is a wrong message, which beats a worktree stuck for good.
 alive() {
   [ -n "${2:-}" ] && [ "$(started_at "$1" || true)" = "$2" ]
 }

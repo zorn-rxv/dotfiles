@@ -35,12 +35,12 @@
 #                database migrates or drops the primary checkout's data. Then
 #                it runs bin/test-dispatch-scripts, because a wrong
 #                "releasable" lets dispatch delete commits GitHub never got.
-#                Next, it runs bin/test-post-start-status, because a missed
-#                setup failure sends an agent to debug tests against missing
-#                databases. Last, it runs bin/test-watch-pr-feedback, because
-#                a PR watch that never settles holds the agent waiting on it
-#                forever, and one that settles on a failed fetch ends while
-#                CI is still running.
+#                After that, it runs bin/test-post-start-status, because a
+#                missed setup failure sends an agent to debug tests against
+#                missing databases. Last, it runs bin/test-watch-pr-feedback.
+#                A PR watch that never settles keeps the agent waiting
+#                forever. One that settles on a failed fetch ends while CI is
+#                still running.
 #   skills     — bin/check-skills over claude/skills. A skill whose
 #                frontmatter is malformed never activates and never says so,
 #                which makes it the failure most worth automating.

@@ -3,21 +3,19 @@
 # Run the implement skill's watch-pr-feedback.sh against a fake `gh` and check
 # when it settles.
 #
-# Both of its mistakes are quiet. A watch that never settles polls until
+# The watch fails quietly in two ways. A watch that never settles polls until
 # something kills it, and the agent waiting on it learns nothing. A watch that
-# settles on a failed fetch reads "unknown" as "nothing pending" and ends while
-# CI is still running.
+# settles on a failed fetch reads "unknown" as "nothing pending". It then ends
+# while CI is still running.
 #
-# The watch loops until it settles, so a fake `sleep` stands in for the real
-# one. It counts polls and stops the watch after max_polls, which is how a case
-# that must not settle ends. The settle cases run with no fast window and no
-# poll interval, so they settle after WATCH_SETTLE_POLLS polls, well inside
-# the cap.
+# The watch loops until it settles, so a fake `sleep` ends each case that must
+# not settle at a poll cap. Every case sets each WATCH_* value it depends on.
+# A value inherited from the caller's shell would change when a case settles.
 
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-watch="$repo_root/claude/skills/implement/scripts/watch-pr-feedback.sh"
+script="$repo_root/claude/skills/implement/scripts/watch-pr-feedback.sh"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -51,8 +49,8 @@ case "$1 $2" in
 esac
 FAKE
 
-# sleep: count the poll, and stop the watch once it reaches max_polls. The
-# watch is this process's parent, because it runs sleep as a plain command.
+# sleep: count the poll, and stop the watch at the poll cap, MAX_POLLS. The
+# watch runs sleep as a plain command, so the watch is this process's parent.
 cat >"$scratch/bin/sleep" <<'FAKE'
 #!/usr/bin/env bash
 polls=$(($(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0) + 1))
@@ -68,17 +66,18 @@ check() {
   else printf '  FAIL  %s: expected %s, got %s\n' "$name" "$expected" "$actual"; failed=1; fi
 }
 
-# Run one watch with fresh fakes and a fresh state file. The argument is what
-# `gh pr checks` answers: none (no checks reported), fail (an auth error), or a
-# JSON array of checks. Its stdout, stderr, and exit status land in out, err,
-# and code.
-watch() {
+# Run one watch with fresh fakes and a fresh state file. The first argument is
+# what `gh pr checks` answers: none (no checks reported), fetch-error (an auth
+# error), or a JSON array of checks. The optional second argument is
+# WATCH_FAST_WINDOW in seconds, 0 by default. The watch's stdout, stderr, and
+# exit status land in out, err, and code.
+run_watch() {
   rm -f "$fake"/* "$scratch/out" "$scratch/err"
   mkdir -p "$scratch/tmp"
   rm -f "$scratch/tmp"/*
   case "$1" in
     none) touch "$fake/checks.none" ;;
-    fail) ;;
+    fetch-error) ;;
     *) printf '%s\n' "$1" >"$fake/checks.json" ;;
   esac
   # The braces carry the 2>/dev/null, which hides bash's "Terminated" notice
@@ -86,9 +85,9 @@ watch() {
   set +e
   {
     PATH="$scratch/bin:$PATH" FAKE_DIR="$fake" MAX_POLLS=6 TMPDIR="$scratch/tmp" \
-      WATCH_SETTLE=1 WATCH_SETTLE_REVIEWS=0 WATCH_FAST_WINDOW=0 \
-      WATCH_INTERVAL=0 WATCH_FAST_INTERVAL=0 \
-      "$watch" 7 owner/repo >"$scratch/out" 2>"$scratch/err"
+      WATCH_SETTLE=1 WATCH_SETTLE_REVIEWS=0 WATCH_SETTLE_POLLS=2 \
+      WATCH_FAST_WINDOW="${2:-0}" WATCH_INTERVAL=0 WATCH_FAST_INTERVAL=0 \
+      "$script" 7 owner/repo >"$scratch/out" 2>"$scratch/err"
   } 2>/dev/null
   code=$?
   set -e
@@ -102,17 +101,30 @@ settled() {
 
 printf 'watch-pr-feedback.sh\n'
 
-watch none
+run_watch none
 check "a PR with no checks settles" "settled" "$(settled)"
 check "its settle line says none were reported" "checks: none reported;" "$(grep -o 'checks: [^;]*;' <<<"$out")"
 
-# Any other failure is unknown, not zero, so the watch must keep polling. Only
-# the poll cap ends it.
-watch fail
+# Until the fast window passes, "no checks" may only mean CI has not
+# registered its first check yet. The fake sleep takes no time, so a one-hour
+# window never passes.
+run_watch none 3600
+check "a PR with no checks does not settle inside the fast window" "not settled (exit 143)" "$(settled)"
+
+# Any other failure means the checks are unknown, not that there are no checks,
+# so the watch must keep polling. Only the poll cap ends it.
+run_watch fetch-error
 check "a failed checks fetch never settles" "not settled (exit 143)" "$(settled)"
 check "its status line says the fetch failed" "checks: unavailable (fetch failed)" "$(grep -o 'checks: unavailable (fetch failed)' <<<"$err" | tail -1)"
 
-watch '[{"name":"ci","bucket":"pending","link":"l"}]'
+run_watch '[{"name":"ci","bucket":"pending","link":"l"}]'
 check "a PR with a pending check never settles" "not settled (exit 143)" "$(settled)"
+
+# gh exits 1 here as it does for "no checks", but prints JSON, so the watch
+# must keep the real check list.
+run_watch '[{"name":"ci","bucket":"fail","link":"l"}]'
+check "a failed check is reported" "CHECK FAIL — ci — l" "$(grep -o 'CHECK FAIL.*' <<<"$out")"
+check "a PR whose checks finished settles" "settled" "$(settled)"
+check "its settle line counts the failed check" "checks: 1 fail;" "$(grep -o 'checks: [^;]*;' <<<"$out")"
 
 exit "$failed"

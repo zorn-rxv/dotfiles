@@ -118,9 +118,9 @@ while true; do
   # by parsing the result instead, which does not depend on those exit codes.
   #
   # A PR with no checks is the one exception. gh says "no checks reported" on
-  # stderr, prints no JSON, and exits 1, which would otherwise read as a failed
-  # fetch and keep a watch on a repo without CI from ever settling. That
-  # message is a real zero, so it becomes an empty array.
+  # stderr, prints no JSON, and exits 1. Read as a failed fetch, that would
+  # keep a watch on a repo without CI from ever settling. The message means
+  # the PR has no checks, so it becomes an empty array.
   checks_json=$(gh pr checks "$PR" --repo "$REPO" --json name,bucket,link 2>"$CHECKS_ERR")
   if grep -q 'no checks reported' "$CHECKS_ERR"; then checks_json='[]'; fi
   if printf '%s' "$checks_json" | jq -e 'type == "array"' >/dev/null 2>&1; then
@@ -192,12 +192,12 @@ while true; do
   #
   # `checks_ok` gates this so a transient network, auth, or rate-limit failure
   # cannot read as "no checks pending" and end the watch on a PR whose CI is
-  # still running. The elapsed floor is the same caution one step earlier.
-  # Until CI registers its first check, gh says "no checks reported", exactly
-  # as it does on a repo without CI, and the floor is the only thing that tells
-  # the two apart. Its known gap: CI that takes longer than WATCH_FAST_WINDOW
-  # to register a check lets the watch settle early. Waiting longer would keep
-  # every watch on a repo without CI alive for nothing.
+  # still running. Until CI registers its first check, gh says "no checks
+  # reported", exactly as it does on a repo without CI. The elapsed floor is
+  # the only thing that tells the two apart. The floor has a known gap: CI that
+  # takes longer than WATCH_FAST_WINDOW to register a check lets the watch
+  # settle early. A longer wait would keep every watch on a repo without CI
+  # alive for nothing.
   if [ "$SETTLE" != '0' ] &&
     [ "$checks_ok" -eq 1 ] &&
     [ "$elapsed" -ge "$FAST_WINDOW" ] &&

@@ -24,13 +24,13 @@ claude() {
 # fails with "=== not found". Nobody here uses `=cmd` on purpose.
 unsetopt EQUALS
 
-# Agents write bash, and two zsh defaults make their commands fail. An
-# unquoted `$FILES` stays one word instead of splitting, and a glob that
-# matches nothing, such as `exec=[$X]`, is an error instead of literal text.
-# Unlike EQUALS, SH_WORD_SPLIT changes what correct zsh code does, and this
-# file loads in every zsh, system scripts included. So set both only for
-# Claude Code's Bash tool, which runs with CLAUDECODE in its environment.
-if [[ -n $CLAUDECODE ]]; then
+# Claude Code writes bash, and two zsh defaults make its commands fail. An
+# unquoted `$FILES` stays one word instead of splitting. A glob that matches
+# nothing, such as `exec=[$X]`, fails instead of passing through as literal
+# text. Unlike EQUALS, both options change what correct zsh code does, and
+# this file loads in every zsh. So set them only in a Claude Code session,
+# which sets CLAUDECODE for its Bash tool and every process the tool starts.
+if [ -n "$CLAUDECODE" ]; then
   setopt SH_WORD_SPLIT
   unsetopt NOMATCH
 fi

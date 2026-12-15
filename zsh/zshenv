@@ -24,6 +24,17 @@ claude() {
 # fails with "=== not found". Nobody here uses `=cmd` on purpose.
 unsetopt EQUALS
 
+# Agents write bash, and two zsh defaults make their commands fail. An
+# unquoted `$FILES` stays one word instead of splitting, and a glob that
+# matches nothing, such as `exec=[$X]`, is an error instead of literal text.
+# Unlike EQUALS, SH_WORD_SPLIT changes what correct zsh code does, and this
+# file loads in every zsh, system scripts included. So set both only for
+# Claude Code's Bash tool, which runs with CLAUDECODE in its environment.
+if [[ -n $CLAUDECODE ]]; then
+  setopt SH_WORD_SPLIT
+  unsetopt NOMATCH
+fi
+
 # The local Postgres accepts the default dev login. Set it here so an agent's
 # psql reaches a worktree's database without a password prompt. The
 # verify-doctor worktree hook sets the same pair for its own commands.

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 #
 # Run worktrunk/hooks/verify-doctor in a throwaway worktree. Check what setup
-# writes, the commands create runs and their order, and what drop drops.
+# writes, the commands create runs and their order, what drop drops, and the
+# post-start record it shares with worktrunk/hooks/postgres.
 #
 # The hook's mistakes are quiet and costly. A worktree whose .local.exs files
 # name the wrong database runs its migrations against the primary checkout's
-# data. A drop that reaches the wrong name deletes it. Fake `wt`, `dropdb`, and
-# `mix` commands stand in for the real tools, so the cases run without
-# worktrunk, Postgres, or Elixir.
+# data. A drop that reaches the wrong name deletes it. A post-start failure
+# that is not recorded leaves an agent working against missing databases.
+# Fake `wt`, `dropdb`, `mix`, and `herdr` commands stand in for the real
+# tools, so the cases run without worktrunk, Postgres, Elixir, or Herdr.
 
 set -euo pipefail
 

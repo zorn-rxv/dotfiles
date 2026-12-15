@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+#
+# Run claude/hooks/post-start-status.sh against throwaway git repos whose
+# post-start records are written by hand, and check what it tells the agent.
+#
+# Its mistakes are quiet. A missed failure sends an agent to debug tests
+# against databases that were never set up. A missed "running" sends it to
+# run them before the databases exist. And a hook that prints in every repo
+# without a record fills every session's context with noise.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+hook="$repo_root/claude/hooks/post-start-status.sh"
+
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+
+failed=0
+case_number=0
+
+new_repo() {
+  case_number=$((case_number + 1))
+  repo="$scratch/$case_number"
+  git init -q "$repo"
+}
+
+# Write a record as worktrunk/hooks/lib/post-start-status does.
+record() {
+  mkdir -p "$repo/.git/wt-post-start"
+  printf '%s\n' "$2" >"$repo/.git/wt-post-start/$1"
+}
+
+run_hook() {
+  (cd "$repo" && "$hook" "$@")
+}
+
+assert() {
+  local label="$1"
+  shift
+  if "$@"; then
+    printf '  pass  %s\n' "$label"
+  else
+    printf '  FAIL  %s\n' "$label"
+    failed=1
+  fi
+}
+
+# SessionStart runs in every session, in every directory.
+mkdir -p "$scratch/plain"
+output="$(cd "$scratch/plain" && "$hook")"
+assert 'session start is silent outside a git repo' test -z "$output"
+
+new_repo
+assert 'session start is silent with no records' test -z "$(run_hook)"
+
+new_repo
+record verify-doctor ok
+assert 'session start is silent when every step succeeded' test -z "$(run_hook)"
+
+new_repo
+record verify-doctor running
+output="$(run_hook)"
+assert 'session start names a running step' grep -qF verify-doctor <<<"$output"
+assert 'session start names the wait command' grep -qF 'post-start-status.sh --wait' <<<"$output"
+
+new_repo
+record postgres 'failed 1'
+output="$(run_hook)"
+assert 'session start names a failed step and its exit status' \
+  grep -qF 'postgres post-start exited 1' <<<"$output"
+assert 'session start tells the agent not to repair the setup' \
+  grep -qF 'do not try to repair' <<<"$output"
+
+new_repo
+record verify-doctor ok
+status=0
+run_hook --wait >/dev/null || status=$?
+assert 'wait succeeds when every step succeeded' test "$status" -eq 0
+
+new_repo
+record verify-doctor 'failed 1'
+status=0
+run_hook --wait >/dev/null || status=$?
+assert 'wait fails when a step failed' test "$status" -ne 0
+
+# The record changes while wait polls, as when create finishes mid-session.
+# The generous limit means a slow machine cannot turn this into a timeout.
+new_repo
+record verify-doctor running
+(sleep 1 && record verify-doctor ok) &
+status=0
+POST_START_WAIT_SECONDS=30 run_hook --wait >/dev/null || status=$?
+wait
+assert 'wait returns once a running step succeeds' test "$status" -eq 0
+
+new_repo
+record verify-doctor running
+status=0
+output="$(POST_START_WAIT_SECONDS=1 run_hook --wait)" || status=$?
+assert 'wait fails when a step runs past the limit' test "$status" -ne 0
+assert 'wait says the step is still running' grep -qF 'still running' <<<"$output"
+
+exit "$failed"

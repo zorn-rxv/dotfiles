@@ -23,6 +23,8 @@ wt herdr <branch>
 
 That creates the worktree and opens it in Herdr as its own workspace. Before `wt` returns, the hooks copy the build state and write the worktree's port and database names. The global `pre-start` also adds `/.env.worktree` to the repo's `.git/info/exclude`, so a repo whose `.gitignore` does not cover the file never shows it as new. The databases are then created and migrated in the background. `wt config state logs get` lists the log files. For verify-doctor, that step's log is `post-start/verify-doctor.log`.
 
+A failure in that background step does not stay in the log. The `verify-doctor` and `postgres` hooks record the step as `running`, `ok`, or `failed` in `wt-post-start/` in the worktree's git directory, and a failure also raises a Herdr notification that names the branch. A Claude Code session that starts in the worktree reads the record through [`claude/hooks/post-start-status.sh`](../claude/hooks/post-start-status.sh). When the step is still running, the session is told to run that script with `--wait` before it uses the database. When the step failed, the session is told to report it rather than repair it.
+
 The workspace takes a short label, the first three words of a `zorn/` branch's slug: `zorn/fix-npi-lookup-timeout` shows as `fix npi lookup`. Herdr's sidebar cuts long names off, so full branch names look alike there. Any other branch name becomes the label unchanged. Put the branch before any flags, because the alias reads the label from its first argument.
 
 Keep the repo workspace's consoles out of the worktree directory. In Herdr 0.9.x, if one of them is inside the worktree, `herdr worktree open` can take over the repo's workspace instead of opening a new one ([herdrdev/herdr#4293](https://github.com/herdrdev/herdr/issues/4293)). `wt herdr` passes `--no-cd` to `wt switch` for this reason.
@@ -100,7 +102,7 @@ verify-doctor is a team repo, and only this machine uses worktrees with it. So n
 - **`create`**, in `post-start`, fetches the branch's deps, then creates, migrates, and seeds the databases. The deps cloned from the primary checkout follow its `mix.lock`. When the branch's lock differs, Mix refuses to set up the databases, so the fetch comes first.
 - **`drop`**, in `pre-remove`, drops both databases with `dropdb` by exact name. It never uses `mix ecto.drop`. That command follows the `.local.exs` files, so it would drop the primary databases if those files were gone. It stores its names under its own keys, so `hooks/postgres drop` finds nothing to do here. Off the branch that stored the names, it stops and names the branch to switch back to. It drops only the base test database, so a partitioned one, such as `_seeds` from a local `MIX_TEST_PARTITION` run, stays until you drop it by hand.
 
-`bin/test-worktrunk-hook` covers `setup`, `drop`, and the order of the commands in `create`.
+`bin/test-worktrunk-hook` covers `setup`, `drop`, the order of the commands in `create`, and the post-start record of both this hook and `hooks/postgres`.
 
 ## What is here
 
@@ -110,3 +112,4 @@ verify-doctor is a team repo, and only this machine uses worktrees with it. So n
 - [`hooks/herdr`](hooks/herdr) closes a worktree's Herdr workspace.
 - [`hooks/pre-remove`](hooks/pre-remove) runs the Herdr close, the database drop, and the port clear.
 - [`hooks/verify-doctor`](hooks/verify-doctor) readies and tears down a verify-doctor worktree without a commit to that repo.
+- [`hooks/lib/post-start-status`](hooks/lib/post-start-status) records how a hook's post-start step went, and raises the Herdr notification on a failure. The `verify-doctor` and `postgres` hooks source it.

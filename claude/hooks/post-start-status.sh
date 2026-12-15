@@ -39,6 +39,16 @@ started_at() {
   printf '%s\n' "$started"
 }
 
+# As in worktrunk/hooks/lib/post-start-status: without a start time, as
+# where ps cannot report one, the process id alone decides.
+alive() {
+  if [ -z "${2:-}" ]; then
+    kill -0 "$1" 2>/dev/null
+  else
+    [ "$(started_at "$1" || true)" = "$2" ]
+  fi
+}
+
 # One `<state> [exit status]` line for a record. A record that can no longer
 # change gets a state of its own, so nothing waits on it:
 #   stopped    `running`, but its process is gone. A SIGKILL, a crash, or a
@@ -55,7 +65,7 @@ state_of() {
     running)
       if [ -z "$first" ]; then
         state=unknown
-      elif [ -z "$rest" ] || [ "$(started_at "$first" || true)" != "$rest" ]; then
+      elif ! alive "$first" "$rest"; then
         # The step can finish between the read and the process check. Only a
         # record that still holds the same running line has lost its process.
         if [ "$(cat "$file" 2>/dev/null || true)" != "$line" ]; then
@@ -81,8 +91,7 @@ states() {
   local file
   for file in "$records"/*; do
     [ -f "$file" ] || continue
-    # Skip the writer's temporary files and its claim.
-    case "$file" in *.tmp.* | *.lock) continue ;; esac
+    case "$file" in *.tmp.*) continue ;; esac
     printf '%s %s\n' "${file##*/}" "$(state_of "$file")"
   done
 }

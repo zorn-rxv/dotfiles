@@ -32,23 +32,17 @@ post_start_write() {
 # exists before any agent starts in the worktree. An agent that finds no
 # record takes the worktree as ready. The time lets a reader see when
 # post-start never followed, such as after a later pre-start hook failed.
-# A hand-run setup can come while create works. The claim and the live-run
-# check keep it from turning that run's record back to pending.
 post_start_pending() {
   local pid
-  if ! post_start_claim "$1"; then
-    printf '%s: left the post-start record as it was\n' "$1" >&2
-    return 0
-  fi
   pid="$(post_start_live_run "$1" || true)"
+  # A hand-run setup can come while create works. Turning that run's record
+  # back to pending would let a later create pass the live-run check.
   if [ -n "$pid" ]; then
-    # The record keeps the earlier run's outcome, which used the old config.
     printf '%s: process %s is still running create. Run create again once it\n' "$1" "$pid" >&2
     printf 'finishes, so the record reflects this setup.\n' >&2
-  else
-    post_start_write "$1" "pending $(date +%s)"
+    return 0
   fi
-  post_start_release
+  post_start_write "$1" "pending $(date +%s)"
 }
 
 # A process's start time. A process id alone can pass for a dead step once
@@ -62,65 +56,22 @@ post_start_started() {
   printf '%s\n' "$started"
 }
 
-# Whether a `<pid> <start time>` pair names a live process. The start time
-# keeps a reused process id from passing for the one recorded.
+# Whether a recorded process id and start time name a live process. Without
+# a start time, as where ps cannot report one, the process id alone decides.
 post_start_alive() {
-  [ -n "${2:-}" ] && [ "$(post_start_started "$1" || true)" = "$2" ]
-}
-
-# Claim the record for a check and the write that follows it. Two runs that
-# check at once would otherwise both pass. The claim is a file holding the
-# claimant's process id and start time. ln links it into place only if it is
-# absent, and only once it is complete, so a claim is never empty. It lasts
-# milliseconds, so two seconds of retries is ample.
-post_start_claim() {
-  local lock tmp holder tries=0
-  lock="$(post_start_file "$1").lock"
-  tmp="$lock.tmp.$$"
-  mkdir -p "${lock%/*}"
-  printf '%s %s\n' "$$" "$(post_start_started "$$")" >"$tmp"
-  until ln "$tmp" "$lock" 2>/dev/null; do
-    holder="$(cat "$lock" 2>/dev/null || true)"
-    # A claimant killed before its release would block every later run, so
-    # its claim is broken. An empty or garbled claim has no live holder.
-    if [ -e "$lock" ] && ! post_start_alive "${holder%% *}" "${holder#* }"; then
-      post_start_break "$lock" "$holder" && continue
-    fi
-    tries=$((tries + 1))
-    if [ "$tries" -ge 20 ]; then
-      rm -f "$tmp"
-      printf '%s: could not claim the post-start record. If no create is running,\n' "$1" >&2
-      printf 'remove %s and %s.break, then run create again.\n' "$lock" "$lock" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
-  rm -f "$tmp"
-  post_start_lock="$lock"
-}
-
-# Break a dead claim inside a guard. Two runs that both find it dead could
-# otherwise each remove it, the second taking the claim the first just made.
-# Inside the guard, the claim goes only if it still names the dead holder.
-post_start_break() {
-  mkdir "$1.break" 2>/dev/null || return 1
-  if [ "$(cat "$1" 2>/dev/null || true)" = "$2" ]; then
-    rm -f "$1"
+  if [ -z "${2:-}" ]; then
+    kill -0 "$1" 2>/dev/null
+  else
+    [ "$(post_start_started "$1" || true)" = "$2" ]
   fi
-  rmdir "$1.break"
-}
-
-post_start_release() {
-  [ -z "${post_start_lock:-}" ] || rm -f "$post_start_lock"
-  post_start_lock=""
 }
 
 # The process id of another run that is still working the step, if any.
 post_start_live_run() {
   local state="" pid="" started=""
   read -r state pid started 2>/dev/null <"$(post_start_file "$1")" || true
-  [ "$state" = running ] && [ "$pid" != "$$" ] && post_start_alive "$pid" "$started" &&
-    printf '%s\n' "$pid"
+  [ "$state" = running ] && [ -n "$pid" ] && [ "$pid" != "$$" ] &&
+    post_start_alive "$pid" "$started" && printf '%s\n' "$pid"
 }
 
 # Call first in the hook's post-start step. The process id and start time
@@ -128,42 +79,32 @@ post_start_live_run() {
 # its exit trap.
 post_start_begin() {
   local pid
-  post_start_name="$1"
-  post_start_recording=""
-  # Set before the claim, so any exit releases it. After a fatal signal, bash
-  # runs the EXIT trap with status 0. These traps exit with the shell's own
-  # signal status, so the record says failed.
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  trap post_start_finish EXIT
-
-  # A claim that stays stuck is a broken setup, so it counts as a failure:
-  # recorded and notified, not silent.
-  if ! post_start_claim "$1"; then
-    post_start_recording=1
-    exit 1
-  fi
   # A second run beside a live one would race it for the databases and for
   # the record. So it stops, and leaves the record to the first run.
+  #
+  # The check and the write after it are not atomic, so two runs that start
+  # within the same few milliseconds can both pass, and the last to exit
+  # decides the record. That takes a hand-run create at the instant the
+  # background one starts. It is accepted: every lock tried here could be
+  # left behind by a killed run and block each later setup, which is worse.
   pid="$(post_start_live_run "$1" || true)"
   if [ -n "$pid" ]; then
     printf '%s: post-start is already running as process %s\n' "$1" "$pid" >&2
     exit 1
   fi
-  post_start_write "$1" "running $$ $(post_start_started "$$")"
-  post_start_recording=1
-  post_start_release
+
+  post_start_name="$1"
+  post_start_write "$1" "running $$ $(post_start_started "$$" || true)"
+  # After a fatal signal, bash runs the EXIT trap with status 0. These traps
+  # exit with the shell's own signal status, so the record says failed.
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap post_start_finish EXIT
 }
 
-# Until this run writes running, the record belongs to someone else, so an
-# early exit only releases the claim.
 post_start_finish() {
   local status=$?
-  post_start_release
-  if [ -z "$post_start_recording" ]; then
-    exit "$status"
-  fi
   if [ "$status" -eq 0 ]; then
     post_start_write "$post_start_name" ok
   else

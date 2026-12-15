@@ -281,48 +281,7 @@ assert 'a stopped second create leaves the record alone' \
 wait || true
 assert 'the rerun records ok' test "$(post_start_state verify-doctor)" = ok
 
-# Two creates that read the record at once would both pass the guard, so each
-# claims the record first. A claim held past the retries means a stuck setup,
-# so create records the failure and notifies.
 read -r own_start <<<"$(LC_ALL=C TZ=UTC0 ps -o lstart= -p $$)"
-new_case
-run_hook setup "$primary" >/dev/null
-lock="$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor.lock"
-printf '%s %s\n' "$$" "$own_start" >"$lock"
-status=0
-run_hook create >/dev/null 2>"$scratch/stderr" || status=$?
-assert 'create fails while a live process holds the claim' test "$status" -ne 0
-assert 'create records a stuck claim as failed' \
-  test "$(post_start_state verify-doctor)" = 'failed 1'
-assert 'create notifies about a stuck claim' test -s "$FAKE_HERDR_CALLS"
-assert 'create names the claim to remove' grep -qF "$lock" "$scratch/stderr"
-
-# A claim whose holder died is broken: one whose start time no longer
-# matches, as after a reboot, and one left empty.
-for kind in reused empty; do
-  new_case
-  run_hook setup "$primary" >/dev/null
-  lock="$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor.lock"
-  if [ "$kind" = reused ]; then
-    printf '%s Mon Jan  1 00:00:00 2001\n' "$$" >"$lock"
-  else
-    : >"$lock"
-  fi
-  status=0
-  run_hook create >/dev/null 2>&1 || status=$?
-  assert "create breaks a dead claim ($kind)" test "$status" -eq 0
-  assert "create releases its claim after breaking a dead one ($kind)" test ! -e "$lock"
-done
-
-# Another run is already breaking the dead claim. Outside that guard, create
-# must not remove the claim, or it could remove the one the other run makes.
-new_case
-run_hook setup "$primary" >/dev/null
-lock="$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor.lock"
-printf '%s Mon Jan  1 00:00:00 2001\n' "$$" >"$lock"
-mkdir "$lock.break"
-run_hook create >/dev/null 2>&1 || true
-assert 'create leaves a dead claim to the run that is breaking it' test -e "$lock"
 
 # A hand-run setup while create works must not turn its record back to
 # pending, or a later create would pass the live-run guard.

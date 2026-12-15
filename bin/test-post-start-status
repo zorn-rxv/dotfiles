@@ -153,12 +153,16 @@ FAKE_PS_RECORD="$repo/.git/wt-post-start/verify-doctor" \
   PATH="$scratch/finishing-ps:$PATH" run_hook --wait >/dev/null || status=$?
 assert 'wait succeeds when the step finishes during its process check' test "$status" -eq 0
 
-# The writer's claim file sits beside the records, and is not one.
+# Where ps cannot report a start time, the record has none, and the process
+# id alone decides.
 new_repo
-record verify-doctor ok
-printf '%s\n' "$$" >"$repo/.git/wt-post-start/verify-doctor.lock"
-assert 'session start ignores the claim file' \
-  test "$(run_hook)" = 'Worktree setup finished: verify-doctor post-start succeeded.'
+record verify-doctor "running $$"
+assert 'session start reports a live step with no start time as running' \
+  grep -qF 'still running' <<<"$(run_hook)"
+new_repo
+record verify-doctor "running $gone"
+assert 'session start reports a dead step with no start time as stopped' \
+  grep -qF 'ended without an outcome' <<<"$(run_hook)"
 
 # A record with a live process id and its start time is still running. The
 # same id with another start time was reused after a reboot: stopped.

@@ -30,11 +30,14 @@
 #                that each section runs alone and asks only for its own tool.
 #                It then runs bin/test-hexdocs-hook, because a wrong URL
 #                rewrite sends every Elixir doc fetch to the wrong page
-#                without an error. Last, it runs bin/test-worktrunk-hook,
+#                without an error. Next, it runs bin/test-worktrunk-hook,
 #                because a verify-doctor worktree that names the wrong
-#                database migrates or drops the primary checkout's data. And
+#                database migrates or drops the primary checkout's data. Then
 #                it runs bin/test-dispatch-scripts, because a wrong
 #                "releasable" lets dispatch delete commits GitHub never got.
+#                Last, it runs bin/test-post-start-status, because a missed
+#                setup failure sends an agent to debug tests against missing
+#                databases.
 #   skills     — bin/check-skills over claude/skills. A skill whose
 #                frontmatter is malformed never activates and never says so,
 #                which makes it the failure most worth automating.
@@ -194,11 +197,14 @@ check_shell() {
   printf '\n==> test-hexdocs-hook: WebFetch URL rewrite\n'
   ./bin/test-hexdocs-hook || failed=1
 
-  printf '\n==> test-worktrunk-hook: verify-doctor worktree setup, create, and drop\n'
+  printf '\n==> test-worktrunk-hook: verify-doctor worktree setup, create, drop, and post-start record\n'
   ./bin/test-worktrunk-hook || failed=1
 
   printf '\n==> test-dispatch-scripts: dispatch status and preflight verdicts\n'
   ./bin/test-dispatch-scripts || failed=1
+
+  printf '\n==> test-post-start-status: worktree setup report for Claude sessions\n'
+  ./bin/test-post-start-status || failed=1
   return "$failed"
 }
 
@@ -245,6 +251,8 @@ advise() {
       printf 'A test-hexdocs-hook failure means Elixir doc fetches would land on\n' >&2
       printf 'the wrong URL. A test-worktrunk-hook failure means a verify-doctor\n' >&2
       printf 'worktree would use the wrong database, or drop the wrong one.\n' >&2
+      printf 'A test-post-start-status failure means an agent would miss that\n' >&2
+      printf 'its worktree setup failed or is still running.\n' >&2
       ;;
     skills)
       printf 'A check-skills finding means a skill would not load, or would load\n' >&2

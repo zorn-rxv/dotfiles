@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 #
 # Run worktrunk/hooks/verify-doctor in a throwaway worktree. Check what setup
-# writes, the commands create runs and their order, and what drop drops.
+# writes, the commands create runs and their order, what drop drops, and the
+# post-start record it shares with worktrunk/hooks/postgres.
 #
 # The hook's mistakes are quiet and costly. A worktree whose .local.exs files
 # name the wrong database runs its migrations against the primary checkout's
-# data. A drop that reaches the wrong name deletes it. Fake `wt`, `dropdb`, and
-# `mix` commands stand in for the real tools, so the cases run without
-# worktrunk, Postgres, or Elixir.
+# data. A drop that reaches the wrong name deletes it. A post-start failure
+# that is not recorded leaves an agent working against missing databases.
+# Fake `wt`, `dropdb`, `mix`, and `herdr` commands stand in for the real
+# tools, so the cases run without worktrunk, Postgres, Elixir, or Herdr.
 
 set -euo pipefail
 
@@ -17,6 +19,7 @@ unset MIX_ENV
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 hook="$repo_root/worktrunk/hooks/verify-doctor"
 pre_start="$repo_root/worktrunk/hooks/pre-start"
+postgres="$repo_root/worktrunk/hooks/postgres"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -26,7 +29,10 @@ trap 'rm -rf "$scratch"' EXIT
 # returns fixed names and port for the one branch every case uses. `dropdb`
 # logs its arguments, and fails when FAKE_DROPDB_FAIL is set, as with
 # Postgres down. `mix` logs its MIX_ENV and arguments, so a case can check
-# the order of the commands in `create`.
+# the order of the commands in `create`. It fails on the command named in
+# FAKE_MIX_FAIL, and hangs for two seconds on the one in FAKE_MIX_HANG.
+# `herdr` reports a running server and logs each notification it is asked to
+# show. With FAKE_HERDR_DOWN set, its status exits 7.
 mkdir -p "$scratch/bin"
 cat >"$scratch/bin/wt" <<'FAKE'
 #!/usr/bin/env bash
@@ -67,8 +73,18 @@ FAKE
 cat >"$scratch/bin/mix" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s %s\n' "${MIX_ENV:-unset}" "$*" >>"$FAKE_MIX_CALLS"
+[ "$1" != "${FAKE_MIX_HANG:-}" ] || sleep 2
+[ "$1" != "${FAKE_MIX_FAIL:-}" ] || exit 1
 FAKE
-chmod +x "$scratch/bin/wt" "$scratch/bin/dropdb" "$scratch/bin/mix"
+cat >"$scratch/bin/herdr" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+  status) [ -z "${FAKE_HERDR_DOWN:-}" ] || exit 7; printf 'status: running\n' ;;
+  notification) shift 2; printf '%s\n' "$*" >>"$FAKE_HERDR_CALLS" ;;
+  *) printf 'unexpected herdr call: %s\n' "$*" >&2; exit 1 ;;
+esac
+FAKE
+chmod +x "$scratch/bin/wt" "$scratch/bin/dropdb" "$scratch/bin/mix" "$scratch/bin/herdr"
 
 failed=0
 case_number=0
@@ -81,14 +97,23 @@ new_case() {
   worktree="$scratch/$case_number/worktree"
   export FAKE_DROPPED="$scratch/$case_number/dropped"
   export FAKE_MIX_CALLS="$scratch/$case_number/mix-calls"
+  export FAKE_HERDR_CALLS="$scratch/$case_number/herdr-calls"
   mkdir -p "$primary" "$worktree/config"
   git init -q -b feature-x "$worktree"
   git -C "$worktree" -c user.name=test -c user.email=test@example.com \
     commit -q --allow-empty -m init
   : >"$FAKE_DROPPED"
   : >"$FAKE_MIX_CALLS"
+  : >"$FAKE_HERDR_CALLS"
   # The global pre-start hook writes this before the verify-doctor one runs.
   printf 'PORT=12345\n' >"$worktree/.env.worktree"
+}
+
+# What a hook recorded about its post-start step, or "none".
+post_start_state() {
+  local file
+  file="$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/$1"
+  if [ -f "$file" ]; then cat "$file"; else printf 'none\n'; fi
 }
 
 # Every name stored for any branch, as `key value` lines.
@@ -98,6 +123,10 @@ stored_names() {
 
 run_hook() {
   (cd "$worktree" && PATH="$scratch/bin:$PATH" "$hook" "$@")
+}
+
+run_postgres() {
+  (cd "$worktree" && PATH="$scratch/bin:$PATH" "$postgres" "$@")
 }
 
 run_pre_start() {
@@ -168,15 +197,134 @@ for existing in dev.local.exs test.local.exs; do
     test -z "$(stored_names)"
 done
 
+# Setup runs in pre-start, and wt waits for pre-start. So an agent that starts
+# in the new worktree already finds create marked as running.
+new_case
+run_hook setup "$primary" >/dev/null
+assert 'setup records create as pending, with the time' \
+  grep -qxE 'pending [0-9]+' <<<"$(post_start_state verify-doctor)"
+
 # Create must fetch deps before ecto.setup. The hook's comment says why.
 new_case
 run_hook setup "$primary" >/dev/null
 status=0
 run_hook create >/dev/null 2>&1 || status=$?
 assert 'create succeeds' test "$status" -eq 0
+assert 'create records ok' test "$(post_start_state verify-doctor)" = ok
+assert 'create sends no notification when it succeeds' test ! -s "$FAKE_HERDR_CALLS"
 assert 'create fetches deps, then sets up the dev and test databases' \
   test "$(cat "$FAKE_MIX_CALLS")" = "$(printf '%s\n' 'unset deps.get' 'unset ecto.setup' \
     'test ecto.create' 'test ecto.migrate')"
+
+# A failure, here a broken seed, must reach the record and the user. Otherwise
+# it shows only in the log.
+new_case
+run_hook setup "$primary" >/dev/null
+status=0
+FAKE_MIX_FAIL=ecto.setup run_hook create >/dev/null 2>&1 || status=$?
+assert 'create fails when a step fails' test "$status" -ne 0
+assert 'create records failed, with the exit status' \
+  test "$(post_start_state verify-doctor)" = 'failed 1'
+assert 'create sends one notification naming the branch' \
+  test "$(grep -c 'Worktree setup failed: feature-x' "$FAKE_HERDR_CALLS")" -eq 1
+assert 'the notification names the step, its exit status, and the log directory' \
+  grep -qE 'verify-doctor post-start exited 1\. Its log is in /.*/wt/logs\.' "$FAKE_HERDR_CALLS"
+
+# With Herdr down there is no one to notify, and the record still holds. The
+# fake exits 7 there, so a Herdr status that leaks into the hook's shows.
+new_case
+run_hook setup "$primary" >/dev/null
+status=0
+FAKE_HERDR_DOWN=1 FAKE_MIX_FAIL=ecto.setup run_hook create >/dev/null 2>&1 || status=$?
+assert 'create keeps its own exit status when Herdr is down' test "$status" -eq 1
+assert 'create records failed when Herdr is down' \
+  test "$(post_start_state verify-doctor)" = 'failed 1'
+assert 'create sends no notification when Herdr is down' test ! -s "$FAKE_HERDR_CALLS"
+
+# Wait, at most five seconds, for a create running in the background to mark
+# itself as running with its process id.
+await_running() {
+  local _
+  for _ in $(seq 50); do
+    case "$(post_start_state verify-doctor)" in "running "*) return 0 ;; esac
+    sleep 0.1
+  done
+  return 1
+}
+
+# Shutdown or logout can kill create mid-migration. Bash runs the EXIT trap
+# with status 0 after a signal, so without the signal traps this reads ok.
+new_case
+run_hook setup "$primary" >/dev/null
+FAKE_MIX_HANG=ecto.setup run_hook create >/dev/null 2>&1 &
+await_running || true
+read -r _ pid _ <<<"$(post_start_state verify-doctor)"
+kill -TERM "$pid" 2>/dev/null || true
+wait || true
+assert 'create records failed when it is killed' \
+  test "$(post_start_state verify-doctor)" = 'failed 143'
+
+# A rerun after a failure marks the record running again, so an agent does not
+# read the old failure while it works. A second run beside it stops at once,
+# and leaves the record to the first.
+new_case
+run_hook setup "$primary" >/dev/null
+FAKE_MIX_FAIL=ecto.setup run_hook create >/dev/null 2>&1 || true
+FAKE_MIX_HANG=ecto.setup run_hook create >/dev/null 2>&1 &
+assert 'a rerun of create marks the record running with its process id' await_running
+first="$(post_start_state verify-doctor)"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create stops while another create is running' test "$status" -ne 0
+assert 'a stopped second create leaves the record alone' \
+  test "$(post_start_state verify-doctor)" = "$first"
+wait || true
+assert 'the rerun records ok' test "$(post_start_state verify-doctor)" = ok
+
+read -r own_start <<<"$(LC_ALL=C TZ=UTC0 ps -o lstart= -p $$)"
+
+# A hand-run setup while create works must not turn its record back to
+# pending, or a later create would pass the live-run guard.
+new_case
+mkdir -p "$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start"
+printf 'running %s %s\n' "$$" "$own_start" \
+  >"$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor"
+run_hook setup "$primary" >/dev/null 2>"$scratch/stderr"
+assert 'setup says a live create still runs' grep -qF 'still running create' "$scratch/stderr"
+assert 'setup leaves a live running record alone' \
+  test "$(post_start_state verify-doctor)" = "running $$ $own_start"
+
+# A record with no start time, as where ps cannot report one, must not block
+# a rerun, even when its process id is alive.
+new_case
+run_hook setup "$primary" >/dev/null
+printf 'running %s\n' "$$" \
+  >"$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create runs over a record with no start time' test "$status" -eq 0
+
+# After a reboot, the process id in a record can belong to an unrelated
+# process. Its start time differs, so it must not block a rerun.
+new_case
+run_hook setup "$primary" >/dev/null
+printf 'running %s Mon Jan  1 00:00:00 2001\n' "$$" \
+  >"$(git -C "$worktree" rev-parse --absolute-git-dir)/wt-post-start/verify-doctor"
+status=0
+run_hook create >/dev/null 2>&1 || status=$?
+assert 'create runs over a record whose process id was reused' test "$status" -eq 0
+
+# An app that opts in through its own repo uses hooks/postgres, which records
+# its create step under its own name.
+new_case
+run_postgres names >/dev/null
+assert 'postgres names records create as pending, with the time' \
+  grep -qxE 'pending [0-9]+' <<<"$(post_start_state postgres)"
+status=0
+FAKE_MIX_FAIL=ecto.setup run_postgres create >/dev/null 2>&1 || status=$?
+assert 'postgres create records failed' test "$(post_start_state postgres)" = 'failed 1'
+assert 'postgres create sends one notification' \
+  test "$(grep -c 'Worktree setup failed: feature-x' "$FAKE_HERDR_CALLS")" -eq 1
 
 dropped_names() {
   awk '{ print $NF }' "$FAKE_DROPPED"

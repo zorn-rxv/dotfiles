@@ -148,11 +148,11 @@ check "its settle line counts the failed check" "checks: 1 fail;" "$(grep -o 'ch
 
 # A fix push leaves the new head with no checks until its CI registers. Polls
 # 1 to 3 see a failed check at 0, 60, and 120 seconds, inside the 180-second
-# window. The push lands before poll 4, so polls 4 to 6 see no checks. The
-# watch must wait a full window after the last check list, which is poll 6 at
-# 300 seconds. Settling on poll 4 would end the watch before the fix's CI
-# reports.
+# window. The push lands before poll 4, so from poll 4 on, at 180 seconds, the
+# list is empty. CI gets a full window from the first empty poll, so the
+# watch settles on poll 7 at 360 seconds. An earlier settle would give CI
+# less than a window to register.
 clock_step=60 push_at=4 run_watch '[{"name":"ci","bucket":"fail","link":"l"}]' 180
-check "after a fix push, the watch settles one window after the last check list" "settled on poll 6" "$(settled) on poll $poll"
+check "after a fix push, the watch settles one window after the first empty poll" "settled on poll 7" "$(settled) on poll $poll"
 
 exit "$failed"

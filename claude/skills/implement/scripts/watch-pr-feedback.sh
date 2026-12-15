@@ -98,9 +98,10 @@ seen_count() { grep -c "^$1" "$STATE" 2>/dev/null || true; }
 elapsed_clock() { printf '%02d:%02d' "$(($1 / 60))" "$(($1 % 60))"; }
 
 started=$(date +%s)
-# When a poll last fetched a non-empty check list. The settle floor for an
-# empty list runs from here, so it starts again after a push.
-listed_at=$started
+# When the current run of empty check lists began. It is '' while the list
+# has checks. The settle floor for an empty list runs from here, so a push
+# that clears the list gives CI a full window to register.
+empty_since=''
 polls=0
 quiet_polls=0
 
@@ -177,11 +178,19 @@ while true; do
     quiet_polls=0
   fi
 
-  if [ "$checks_ok" -eq 1 ] && [ "$(printf '%s' "$checks_json" | jq length)" -gt 0 ]; then
-    listed_at=$now
-    floor_elapsed=$elapsed
+  # A failed fetch changes neither the list nor the floor. It blocks the
+  # settle through checks_ok instead.
+  if [ "$checks_ok" -eq 1 ]; then
+    if [ "$(printf '%s' "$checks_json" | jq length)" -gt 0 ]; then
+      empty_since=''
+    elif [ -z "$empty_since" ]; then
+      empty_since=$now
+    fi
+  fi
+  if [ -n "$empty_since" ]; then
+    floor_elapsed=$((now - empty_since))
   else
-    floor_elapsed=$((now - listed_at))
+    floor_elapsed=$elapsed
   fi
 
   pending=$(printf '%s' "$checks_json" | jq -r '[.[] | select(.bucket == "pending")] | length' 2>/dev/null || printf '0')
@@ -206,8 +215,8 @@ while true; do
   # still running. Until CI registers its first check, gh says "no checks
   # reported", exactly as it does on a repo without CI. The elapsed floor is
   # the only thing that tells the two apart. A push resets the head commit to
-  # no checks, so for an empty list the floor runs from the last poll that saw
-  # checks, not from the start. The floor has a known gap: CI that takes
+  # no checks, so for an empty list the floor runs from the first poll that saw
+  # it empty, not from the start. The floor has a known gap: CI that takes
   # longer than WATCH_FAST_WINDOW to register a check lets the watch settle
   # early. A longer wait would keep every watch on a repo without CI alive for
   # nothing.

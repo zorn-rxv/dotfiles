@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Run pr-triage's pr_facts.py against a fake `gh` and check the states it sets.
+
+The script owns every rule that turns GitHub data into a state and a tier.
+The report trusts those fields as given. A wrong state hides a PR the user
+should act on, or sends them to answer feedback that is only an approval.
+
+A fake `gh` on PATH stands in for the real one. It answers `api user`, `api
+graphql`, and `api repos/.../compare` from canned JSON, so the cases run
+offline and need nothing beyond a stock Python.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = REPO_ROOT / "claude/skills/pr-triage/scripts/pr_facts.py"
+ME = "me"
+
+FAKE_GH = """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+fake = Path(os.environ["FAKE_DIR"])
+args = sys.argv[1:]
+if args[:2] == ["api", "user"]:
+    print(fake.joinpath("me.txt").read_text())
+elif args[:2] == ["api", "graphql"]:
+    print(fake.joinpath("graphql.json").read_text())
+elif args[:1] == ["api"] and "/compare/" in args[1]:
+    print(fake.joinpath("compare.json").read_text())
+else:
+    sys.exit("unexpected gh call: " + " ".join(args))
+"""
+
+T0 = "2026-12-01T10:00:00Z"
+
+
+def at(hour):
+    """A timestamp on the fixed test day, so ordering is easy to read."""
+    return f"2026-12-01T{hour:02d}:00:00Z"
+
+
+def user(name):
+    return {"__typename": "User", "login": name}
+
+
+def connection(nodes, truncated=False):
+    """A `last:` connection. `truncated` marks one that hit its limit."""
+    return {"pageInfo": {"hasPreviousPage": truncated}, "nodes": nodes}
+
+
+def review(author, state, hour, body="", association="MEMBER"):
+    return {"author": user(author), "authorAssociation": association, "state": state,
+            "submittedAt": at(hour), "body": body,
+            "url": f"https://example.test/review/{author}/{hour}"}
+
+
+def comment(author, hour, body="a comment", state=None):
+    node = {"author": user(author),
+            "createdAt": at(hour), "body": body,
+            "url": f"https://example.test/comment/{hour}"}
+    if state:
+        node["state"] = state
+    return node
+
+
+def thread(comments, truncated=False, resolved=False):
+    return {"isResolved": resolved, "isOutdated": False, "path": "lib/a.ex",
+            "line": 1, "comments": connection(comments, truncated)}
+
+
+def pr(number=1, author=ME, review_decision="APPROVED", ci="SUCCESS",
+       reviews=(), comments=(), threads=(), draft=False, mergeable="MERGEABLE",
+       truncated=(), earlier_ci=(), merge_state="CLEAN"):
+    """An open PR as the GraphQL query returns it.
+
+    `ci` is the head commit's rollup state, and `earlier_ci` holds one per
+    earlier commit, oldest first. None stands for a commit with no rollup.
+    `truncated` names the connections that hit their limit: any of
+    reviews, comments, commits, threads.
+    """
+    def commit(hour, state):
+        rollup = {"state": state} if state else None
+        return {"commit": {"committedDate": at(hour), "statusCheckRollup": rollup}}
+
+    states = [*earlier_ci, ci]
+    commits = [commit(hour + 1, state) for hour, state in enumerate(states)]
+    return {
+        "number": number, "title": f"PR {number}", "url": f"https://example.test/pull/{number}",
+        "isDraft": draft, "createdAt": T0, "updatedAt": T0,
+        "mergeable": mergeable, "mergeStateStatus": merge_state, "reviewDecision": review_decision,
+        "baseRefName": "main", "headRefOid": "abc123", "author": user(author),
+        "commits": {"totalCount": len(commits), **connection(commits, "commits" in truncated)},
+        "reviews": connection(list(reviews), "reviews" in truncated),
+        "comments": connection(list(comments), "comments" in truncated),
+        "reviewThreads": {"pageInfo": {"hasNextPage": "threads" in truncated},
+                          "nodes": list(threads)},
+    }
+
+
+def run_facts(*prs):
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = Path(scratch)
+        bin_dir = scratch / "bin"
+        fake = scratch / "fake"
+        bin_dir.mkdir()
+        fake.mkdir()
+        gh = bin_dir / "gh"
+        gh.write_text(FAKE_GH)
+        gh.chmod(0o755)
+        fake.joinpath("me.txt").write_text(ME)
+        fake.joinpath("graphql.json").write_text(json.dumps({"data": {"repository": {"pullRequests": {
+            "pageInfo": {"hasNextPage": False}, "nodes": list(prs)}}}}))
+        fake.joinpath("compare.json").write_text(json.dumps({
+            "behind_by": 0, "merge_base_commit": {"commit": {"committer": {"date": T0}}}}))
+
+        env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+               "FAKE_DIR": str(fake)}
+        result = subprocess.run([sys.executable, str(SCRIPT), "owner/repo"],
+                                capture_output=True, text=True, env=env)
+        if result.returncode != 0:
+            raise AssertionError(f"pr_facts.py failed:\n{result.stderr}")
+        return json.loads(result.stdout)
+
+
+def only_pr(*prs):
+    return run_facts(*prs)["prs"][0]
+
+
+class MergeWhenNoReviewIsRequired(unittest.TestCase):
+    """#92: a repo with no required review or no CI still offers Merge."""
+
+    def test_approval_with_null_review_decision_is_ready_to_merge(self):
+        record = only_pr(pr(review_decision=None, reviews=[review("sam", "APPROVED", 2)]))
+        self.assertEqual(record["state"], "ready-to-merge")
+        self.assertEqual(record["tier"], "yellow")
+
+    def test_approved_pr_with_no_checks_is_ready_to_merge(self):
+        record = only_pr(pr(ci=None, reviews=[review("sam", "APPROVED", 2)]))
+        self.assertEqual(record["state"], "ready-to-merge")
+
+    def test_head_commit_ci_skipped_is_ready_to_merge(self):
+        # A [skip ci] commit, or a docs-only push a paths filter skips,
+        # never gets checks, even in a repo with CI.
+        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], reviews=[review("sam", "APPROVED", 5)]))
+        self.assertEqual(record["state"], "ready-to-merge")
+
+    def test_merge_github_blocks_is_not_offered(self):
+        # A required check that never ran leaves no rollup, but GitHub
+        # still blocks the merge.
+        record = only_pr(pr(ci=None, earlier_ci=["SUCCESS"], merge_state="BLOCKED",
+                            reviews=[review("sam", "APPROVED", 5)]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
+    def test_approval_from_outside_the_team_is_not_enough(self):
+        record = only_pr(pr(review_decision=None, reviews=[
+            review("drive-by", "APPROVED", 2, association="CONTRIBUTOR")]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
+    def test_change_request_from_outside_the_team_does_not_block(self):
+        record = only_pr(pr(review_decision=None, reviews=[
+            review("sam", "APPROVED", 2),
+            review("drive-by", "CHANGES_REQUESTED", 3, association="CONTRIBUTOR")]))
+        self.assertEqual(record["state"], "ready-to-merge")
+
+    def test_outside_approval_on_a_teammates_pr_still_needs_review(self):
+        record = only_pr(pr(author="sam", review_decision=None, reviews=[
+            review("drive-by", "APPROVED", 2, association="CONTRIBUTOR")]))
+        self.assertEqual(record["approved_by"], [])
+        self.assertEqual(record["state"], "ready-for-review")
+        self.assertEqual(record["tier"], "red")
+
+    def test_null_review_decision_with_changes_requested_is_not_ready(self):
+        record = only_pr(pr(review_decision=None, reviews=[
+            review("sam", "APPROVED", 2), review("ana", "CHANGES_REQUESTED", 3)]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
+    def test_optional_approval_does_not_satisfy_a_required_review(self):
+        record = only_pr(pr(review_decision="REVIEW_REQUIRED",
+                            reviews=[review("sam", "APPROVED", 2)]))
+        self.assertEqual(record["state"], "waiting-on-review")
+
+
+class ApprovalIsNotFeedback(unittest.TestCase):
+    """#93: an approval's body asks nothing of the author."""
+
+    def test_approval_with_a_body_is_ready_to_merge(self):
+        record = only_pr(pr(reviews=[review("sam", "APPROVED", 2, body="LGTM, nice work")]))
+        self.assertEqual(record["new_comments"], [])
+        self.assertEqual(record["state"], "ready-to-merge")
+
+    def test_comment_review_with_a_body_is_feedback(self):
+        record = only_pr(pr(reviews=[
+            review("sam", "APPROVED", 2), review("ana", "COMMENTED", 3, body="Why this name?")]))
+        self.assertEqual(record["state"], "feedback")
+        self.assertEqual(record["tier"], "red")
+
+    def test_changes_requested_body_is_feedback(self):
+        record = only_pr(pr(review_decision="CHANGES_REQUESTED", reviews=[
+            review("ana", "CHANGES_REQUESTED", 3, body="Please add a test.")]))
+        self.assertEqual(record["state"], "feedback")
+
+    def test_approval_body_is_kept_as_a_note_for_the_merge_line(self):
+        record = only_pr(pr(reviews=[
+            review("sam", "APPROVED", 2, body="Hold until the upstream fix ships."),
+            review("ana", "APPROVED", 3)]))
+        self.assertEqual([(n["author"], n["excerpt"]) for n in record["review_notes"]],
+                         [("sam", "Hold until the upstream fix ships.")])
+
+    def test_dismissed_approval_keeps_its_hold_as_a_note(self):
+        # GitHub dismisses the approval after a push, and the reviewer
+        # approves again without repeating the hold.
+        record = only_pr(pr(reviews=[
+            review("sam", "DISMISSED", 2, body="Hold until the upstream fix ships."),
+            review("sam", "APPROVED", 3)]))
+        self.assertEqual(record["state"], "ready-to-merge")
+        self.assertEqual([n["excerpt"] for n in record["review_notes"]],
+                         ["Hold until the upstream fix ships."])
+
+    def test_dismissed_review_body_is_not_feedback(self):
+        # GitHub dismisses a stale approval after a push, and its "LGTM"
+        # body asks for nothing more than it did before.
+        record = only_pr(pr(reviews=[
+            review("sam", "DISMISSED", 2, body="LGTM"), review("ana", "APPROVED", 3)]))
+        self.assertEqual(record["new_comments"], [])
+        self.assertEqual(record["state"], "ready-to-merge")
+
+
+class TrueLastSpeaker(unittest.TestCase):
+    """#94: truncated lists warn, and a pending reply is not a reply."""
+
+    def test_each_truncated_list_adds_a_warning(self):
+        facts = run_facts(pr(
+            number=7, truncated=("reviews", "comments", "commits", "threads"),
+            threads=[thread([comment("sam", 2)], truncated=True)]))
+        self.assertEqual(sorted(facts["warnings"]), [
+            "#7: more than 30 PR comments; only the newest 30 were read",
+            "#7: more than 30 comments in a review thread; only the newest 30 were read",
+            "#7: more than 50 commits; only the newest 50 were read",
+            "#7: more than 50 review threads; only the first 50 were read",
+            "#7: more than 50 reviews; only the newest 50 were read",
+        ])
+
+    def test_untruncated_lists_add_no_warning(self):
+        facts = run_facts(pr(threads=[thread([comment("sam", 2)])]))
+        self.assertEqual(facts["warnings"], [])
+
+    def test_pending_reply_does_not_answer_a_thread(self):
+        # The user drafted a reply but never submitted it, so the author
+        # still sees their own comment as the last word.
+        record = only_pr(pr(author="sam", review_decision=None, threads=[thread([
+            comment(ME, 2), comment("sam", 3, body="Fixed, take a look?"),
+            comment(ME, 4, body="draft", state="PENDING")])]))
+        self.assertEqual([t["last_author"] for t in record["waiting_threads"]], ["sam"])
+        self.assertEqual(record["my_last_activity_at"], "2026-12-01T02:00:00+00:00")
+        self.assertEqual(record["state"], "re-review")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

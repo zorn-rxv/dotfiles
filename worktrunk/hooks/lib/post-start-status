@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+#
+# Record how a hook's post-start step went, where an agent in the worktree can
+# read it. The hooks source this file.
+#
+# wt runs post-start in the background, so without this record a failure
+# reaches only the hook log, and the worktree looks ready when it is not.
+# claude/hooks/post-start-status.sh reads the record at the start of each
+# Claude Code session. One file per hook, so two hooks never overwrite each
+# other. The git directory is never committed and goes away with the worktree.
+
+post_start_file() {
+  printf '%s/wt-post-start/%s\n' "$(git rev-parse --absolute-git-dir)" "$1"
+}
+
+# Call from the hook's pre-start step. wt waits for pre-start, so the record
+# exists before any agent starts in the worktree. An agent that found no
+# record would take the worktree as ready.
+post_start_pending() {
+  local file
+  file="$(post_start_file "$1")"
+  mkdir -p "${file%/*}"
+  printf 'running\n' >"$file"
+}
+
+# Call first in the hook's post-start step. The exit trap records how the step
+# ended, whichever command stopped it.
+post_start_begin() {
+  post_start_name="$1"
+  trap post_start_finish EXIT
+}
+
+post_start_finish() {
+  local status=$? file
+  file="$(post_start_file "$post_start_name")"
+  mkdir -p "${file%/*}"
+  if [ "$status" -eq 0 ]; then
+    printf 'ok\n' >"$file"
+  else
+    printf 'failed %s\n' "$status" >"$file"
+    post_start_notify "$status"
+  fi
+  exit "$status"
+}
+
+# Best-effort: with no Herdr server there is no one to show it to, and the
+# record above still tells the agent. Nothing here may change the exit status.
+post_start_notify() {
+  local server branch
+  command -v herdr >/dev/null || return 0
+  # Captured before matching, as in hooks/herdr, so a cut-off write under
+  # pipefail never reads a running server as down.
+  server="$(herdr status 2>/dev/null)"
+  [[ "$server" == *"status: running"* ]] || return 0
+  branch="$(git symbolic-ref --short -q HEAD || git rev-parse --short HEAD)"
+  herdr notification show "Worktree setup failed: $branch" \
+    --body "$post_start_name post-start exited $1. wt config state logs get lists its log." \
+    --sound request >/dev/null 2>&1 || true
+}

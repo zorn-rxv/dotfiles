@@ -18,6 +18,9 @@
 
 set -euo pipefail
 
+# shellcheck source=worktrunk/hooks/lib/post-start-status
+. "$(dirname "${BASH_SOURCE[0]}")/lib/post-start-status"
+
 usage() {
   printf 'usage: %s names|create|drop\n' "${0##*/}" >&2
   exit 64
@@ -73,9 +76,11 @@ case "$1" in
     printf 'DEV_DATABASE_NAME=%s\nTEST_DATABASE_NAME=%s\n' "$dev_database" "$test_database" >>.env.worktree
     wt config state vars set "dev-database=$dev_database"
     wt config state vars set "test-database=$test_database"
+    post_start_pending postgres
     printf 'postgres: databases %s and %s\n' "$dev_database" "$test_database"
     ;;
   create)
+    post_start_begin postgres
     # Each command reads the names from .env.worktree through config/runtime.exs.
     mix ecto.setup
     MIX_ENV="test" mix ecto.create

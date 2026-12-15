@@ -15,6 +15,9 @@
 
 set -euo pipefail
 
+# shellcheck source=worktrunk/hooks/lib/post-start-status
+. "$(dirname "${BASH_SOURCE[0]}")/lib/post-start-status"
+
 usage() {
   printf 'usage: %s setup <primary-worktree>|create|drop\n' "${0##*/}" >&2
   exit 64
@@ -111,9 +114,11 @@ EOF
     # the primary databases.
     wt config state vars set "verify-doctor-dev-database=$dev_database"
     wt config state vars set "verify-doctor-test-database=$test_database"
+    post_start_pending verify-doctor
     printf 'verify-doctor: port %s, databases %s and %s\n' "$port" "$dev_database" "$test_database"
     ;;
   create)
+    post_start_begin verify-doctor
     # Each command reads the names from the .local.exs files setup wrote.
     # Refuse without them, or these would run against the primary databases.
     if [ ! -f config/dev.local.exs ] || [ ! -f config/test.local.exs ]; then

@@ -298,8 +298,12 @@ mine_with_body $'Follows PR #7.\n\nCloses #8'
 check "my PR that only mentions an issue number does not name it" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
 mine_with_body $'Closes #7\n\nFix it.'
 check "my released PR that closes the issue resumes" "resume released-d" "$(preflight feature-b issue-7 '#7')"
-mine_with_body $'Intro.\r\n\r\nfixes #7\r\n'
-check "any closing keyword on any line names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
+mine_with_body $'\r\n  fixes #7\r\n\r\nFix it.'
+check "a closing keyword on the first non-blank line names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
+# A sub-issue's PR names its epic below its own work item, and must not resume
+# as the epic's work.
+mine_with_body $'Closes #8\n\nPart of #7'
+check "a closing line below the first line does not name the issue" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
 mine_with_body $'Fixed: #7\nFix it.'
 check "a past-tense keyword with a colon names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
 mine_with_body 'Part of #7'

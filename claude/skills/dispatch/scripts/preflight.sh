@@ -7,10 +7,10 @@
 #
 # The search term is what an earlier PR's body would name: an Asana card's
 # GID, a QuestLog ID such as QL-90, or a GitHub issue as #N. A PR names an
-# issue on a line that closes it or says the PR is part of it, such as
-# "Closes #42" or "Part of #42". Run it from the primary checkout. It runs
-# `git fetch --prune`, so the remote checks see GitHub as it is now, and
-# changes nothing else. It prints:
+# issue when its first line closes the issue or says the PR is part of it,
+# such as "Closes #42" or "Part of #42". Run it from the primary checkout.
+# It runs `git fetch --prune`, so the remote checks see GitHub as it is now,
+# and changes nothing else. It prints:
 #
 #   checkout   {branch, clean} of the primary checkout
 #   postgres   whether `pg_isready -h localhost` answers
@@ -54,10 +54,12 @@
 
 set -euo pipefail
 
-# A PR body line that names a GitHub issue: any of GitHub's closing keywords,
-# or "Part of" for a PR that leaves the issue open. Both the --pr routing and
-# the search for a work item's PRs use it, so a PR that routes to issue-N is
-# also found when dispatch looks for #N. Match it case-insensitively.
+# A PR body's first line names a GitHub issue with any of GitHub's closing
+# keywords, or with "Part of" for a PR that leaves the issue open. Both the
+# --pr routing and the search for a work item's PRs use it, so a PR that
+# routes to issue-N is also found when dispatch looks for #N. Lower lines do
+# not count: a sub-issue's PR can say "Part of" its epic further down. Match
+# it case-insensitively.
 issue_line='^((close[sd]?|fix(e[sd])?|resolve[sd]?):?|part of) #(?<n>[0-9]+)$'
 
 if [ "${1:-}" = --pr ]; then
@@ -152,9 +154,9 @@ if [[ "$term" =~ ^#([0-9]+)$ ]]; then
   # instead. gh lists only 30 PRs by default, and a dropped PR would read as
   # "clear", so raise the limit well past any real count of open PRs.
   my_prs="$(gh pr list --state open --author @me --limit 500 --json number,headRefName,body |
-    jq --arg n "${BASH_REMATCH[1]}" --arg re "$issue_line" '[.[] | select(any(
-      (.body // "") | splits("\r?\n") | gsub("^\\s+|\\s+$"; "");
-      test($re; "i") and capture($re; "i").n == $n))]')"
+    jq --arg n "${BASH_REMATCH[1]}" --arg re "$issue_line" '[.[] | select(
+      ([(.body // "") | splits("\r?\n") | gsub("^\\s+|\\s+$"; "") | select(. != "")] | first // "")
+      | test($re; "i") and capture($re; "i").n == $n)]')"
 else
   # Quote the term, so search does not split QL-90 into QL and 90.
   my_prs="$(gh pr list --state open --author @me --search "\"$term\" in:body" --json number,headRefName)"

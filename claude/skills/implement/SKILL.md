@@ -1,7 +1,7 @@
 ---
 name: implement
-description: Build an Asana card end to end — branch, TDD, review, PR, and the review feedback loop.
-argument-hint: "Asana card URL, or a spec path"
+description: Build an Asana card, QuestLog issue, or GitHub issue end to end — branch, TDD, review, PR, and the review feedback loop.
+argument-hint: "Asana card URL, GitHub issue number or URL, QuestLog ID, or a spec path"
 license: MIT
 disable-model-invocation: true
 metadata:
@@ -13,11 +13,15 @@ metadata:
   note: substantially rewritten — upstream was five lines with no branch, PR, or review-response steps
 ---
 
-Take a piece of work from an Asana card to a pull request with its review threads answered. The steps are ordered and each has a bar to clear; do not run ahead of them.
+Take a piece of work from an Asana card, a QuestLog issue, or a GitHub issue to a pull request with its review threads answered. The steps are ordered and each has a bar to clear; do not run ahead of them.
 
 ## 1. Read the work
 
-The argument is an Asana card URL, or a path to a spec. A QuestLog ID such as `QL-90` names an issue file in `~/QuestLog/<repo>/`; `elixir ~/QuestLog/ql.exs path QL-90` prints its path, and that file is the spec. For a task, read its description, subtasks, and dependencies with `get_task`, **and every comment** with `get_task_stories`, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them.
+The argument is an Asana card URL, a GitHub issue, or a path to a spec. Work is moving from QuestLog to GitHub Issues in batches, so until the move finishes, a work item can be any of these:
+
+- **An Asana card:** read its description, subtasks, and dependencies with `get_task`, **and every comment** with `get_task_stories`, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them.
+- **A QuestLog issue:** a QuestLog ID such as `QL-90` names an issue file in `~/QuestLog/<repo>/`; `elixir ~/QuestLog/ql.exs path QL-90` prints its path, and that file is the spec. An issue that moved to GitHub is closed, and its Resolution links its GitHub issue. Work that GitHub issue instead.
+- **A GitHub issue:** named as `#123`, `123`, or its URL. It must belong to the repo you are in, so stop when a URL names another repo. Read its body with `gh issue view <n>`, **and every comment** with `gh issue view <n> --comments`: outside a terminal, `--comments` prints the comments without the body. Read where it sits with `gh issue view <n> --json state,parent,subIssues,blockedBy`. Each of `subIssues` and `blockedBy` holds a `totalCount` and its `nodes`. An issue with sub-issues is an epic, so ask which sub-issue to build. An issue whose `blockedBy` nodes include an open issue is not ready to build. A body line `Asana card: <URL>` links its card; read that card as above, because its comments can hold decisions.
 
 If the work is not settled enough to build, stop and say so. `/grill` settles it; `/to-tickets` splits it when it is settled but too big for one branch. Neither is something to push through.
 
@@ -26,7 +30,7 @@ If the work is not settled enough to build, stop and say so. `/grill` settles it
 In a linked worktree, the global Worktrees rule governs this step. Check the branch's PR first:
 
 - **The PR has merged or closed:** stop, and give the user the `git fetch && wt herdr …` command from that rule.
-- **The PR links a different task from the one you were given:** stop, and give the user the same command. Each task gets its own worktree. For a QuestLog issue, the PR belongs to it only when the issue's `prs` list holds the PR's number.
+- **The PR links a different task from the one you were given:** stop, and give the user the same command. Each task gets its own worktree. For a QuestLog issue, the PR belongs to it only when the issue's `prs` list holds the PR's number. For a GitHub issue, the PR belongs to it only when a line of the PR body closes the issue or says the PR is part of it, such as `Closes #123` or `Part of #123`.
 - **No PR yet:** work on the current branch, and skip the commands below.
 - **The PR for this task is still open:** the build is done, and the worktree is back for review. Work on the current branch, and go straight to step 6. Before you start its watcher, delete the watcher's state file for this PR, `${TMPDIR:-/tmp}/pr-feedback-seen-<owner>-<repo>-<pr-number>.txt`. That file outlives the worktree, so an earlier session's watcher may have marked comments as seen that nobody answered. The new watcher then reports every comment again. Skip any thread that already has your reply.
 
@@ -37,7 +41,7 @@ git checkout main && git pull --ff-only
 git checkout -b zorn/<short-slug>
 ```
 
-The slug is a few kebab-case words taken from the card's or issue's name, not the whole name. The card URL goes in the PR body, and that link is what ties the work back to its card. For a QuestLog issue, the PR number in the issue's `prs` list is the tie instead.
+The slug is a few kebab-case words taken from the card's name or the issue's title, not the whole name. The card URL goes in the PR body, and that link is what ties the work back to its card. For a QuestLog issue, the PR number in the issue's `prs` list is the tie instead. For a GitHub issue, the tie is the `Closes #123` or `Part of #123` line that `pull-request` writes.
 
 ## 3. Build with TDD
 
@@ -69,7 +73,7 @@ Then list the pages the change touches, so the user can check them by hand witho
 
 ## 5. Push and open the PR
 
-Push the branch, then hand off to `pull-request`. It owns the body and the opening — the story, the flavor, the reviewer's evidence, and the checks that run before `gh pr create`. Pass it the card URL so it can read the work behind the change. For a QuestLog issue, pass the issue's path instead, so it can record the PR in that issue's `prs` list.
+Push the branch, then hand off to `pull-request`. It owns the body and the opening — the story, the flavor, the reviewer's evidence, and the checks that run before `gh pr create`. Pass it the card URL so it can read the work behind the change. For a QuestLog issue, pass the issue's path instead, so it can record the PR in that issue's `prs` list. For a GitHub issue, pass its number, so it can write the line that links the PR to the issue.
 
 Two things it needs from here that it cannot see on its own. First, when step 4 reached the re-review cap, list the second re-review's fix commits under `Worth a reviewer's attention`, so the reviewer knows where to look closest. Second, carry over the findings from step 4 that you declined and a reviewer might reasonably overturn — a trade-off you picked a side on, a risk you are accepting, a deviation from the task. Leave out false positives, nits, and out-of-scope suggestions; the PR body is for a reviewer who has not seen the work, not a log of the review.
 

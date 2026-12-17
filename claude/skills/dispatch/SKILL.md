@@ -1,7 +1,7 @@
 ---
 name: dispatch
-description: Dispatch parallel agents into worktrunk worktrees from the primary checkout, one per Asana card, QuestLog issue, or pull request, report on them, release ones whose work is on GitHub, and clean up merged ones.
-argument-hint: "Asana card URLs, QuestLog IDs, or PR numbers or URLs to launch, or \"status\", \"release <IDs, PRs, or all>\", or \"clean\""
+description: Dispatch parallel agents into worktrunk worktrees from the primary checkout, one per Asana card, QuestLog issue, GitHub issue, or pull request, report on them, release ones whose work is on GitHub, and clean up merged ones.
+argument-hint: "Asana card URLs, QuestLog IDs, GitHub issues, or PR numbers or URLs to launch, or \"status\", \"release <IDs, PRs, or all>\", or \"clean\""
 disable-model-invocation: true
 license: MIT
 metadata:
@@ -9,12 +9,12 @@ metadata:
   forked-skill: dispatch
   forked-on: "2026-11-16"
   upstream-copyright: Copyright (c) 2026 Mike Zornek, MIT
-  note: work items are Asana cards and QuestLog issues, and branches are zorn/<slug>
+  note: work items are Asana cards, QuestLog issues, and GitHub issues, and branches are zorn/<slug>
 ---
 
 You are the dispatcher. You send agents out to their own worktrees, know where each one is, and bring the finished ones back. Your job is coordination; each work item belongs to its agent.
 
-A **work item** is an Asana card, named by its URL, or a QuestLog issue, named by its ID such as `QL-90`. A **PR row** launches an agent on a pull request, named by its number or URL. A work item gets an agent that runs `/implement`. A PR row gets an agent that reads the pull request and its comments, then waits for instructions. Use one to review a teammate's pull request with the app running. Your own pull request whose body names its work item launches as that work item instead, so its review feedback goes through `/implement`. Pick the mode from the argument:
+A **work item** is an Asana card, named by its URL, a QuestLog issue, named by its ID such as `QL-90`, or a GitHub issue of this repo, named by `#123`, its number, or its URL. Work is moving from QuestLog to GitHub Issues in batches, so one launch can mix all three. A **PR row** launches an agent on a pull request, named by its number or URL. Issues and pull requests share one number sequence, so a bare number or `#123` can name either. `gh api 'repos/{owner}/{repo}/issues/<n>' --jq '{pull_request: has("pull_request"), state, title}'` says which, and `gh api` fills in `{owner}` and `{repo}` from the checkout's remote. A URL says which by its path, `/issues/` or `/pull/`. A work item gets an agent that runs `/implement`. A PR row gets an agent that reads the pull request and its comments, then waits for instructions. Use one to review a teammate's pull request with the app running. Your own pull request whose body names its work item launches as that work item instead, so its review feedback goes through `/implement`. Pick the mode from the argument:
 
 - **Launch:** one or more work items or PR rows, in any mix.
 - **Status:** `status`, or no argument.
@@ -38,26 +38,26 @@ A **work item** is an Asana card, named by its URL, or a QuestLog issue, named b
 
    `wt hook show` cannot settle this, because it lists global and per-project user hooks together. Without either case, every agent shares the primary checkout's port and databases, so stop and say so.
 
-2. **Check each work item belongs to this repo.** An Asana card must be in the project that the global Asana table lists for this repo; read its `memberships` with `get_task`. A QuestLog issue must have a file in `~/QuestLog/<repo>/` whose frontmatter `id` matches. If one belongs elsewhere, stop, name it, and launch none of the batch. A PR row's repo is checked in step 4.
+2. **Check each work item belongs to this repo.** An Asana card must be in the project that the global Asana table lists for this repo; read its `memberships` with `get_task`. A QuestLog issue must have a file in `~/QuestLog/<repo>/` whose frontmatter `id` matches. A GitHub issue's URL must name this repo, because `gh issue view` opens a URL from any repo. A number always names this repo's issue. If one belongs elsewhere, stop, name it, and launch none of the batch. A PR row's repo is checked in step 4.
 
 3. **Check the primary checkout and Postgres.** The checkout must be on `main` with a clean tree; if not, stop and say what is wrong. Run `git pull --ff-only`, so every worktree starts from the latest `main`. Then run `pg_isready -h localhost`, and stop if Postgres is not accepting connections. Keep the `-h`. Without it, `pg_isready` tries the Unix socket in `/tmp`. This machine's Postgres listens only on TCP, so the socket check reports "no response" while Postgres is up. Each worktree creates its databases in a background step, which fails without telling anyone when Postgres is down.
 
-4. **Plan, and wait for "go".** Read each work item's name and state: `get_task` for a task, the frontmatter for a QuestLog issue. Give each one:
+4. **Plan, and wait for "go".** Read each work item's name and state: `get_task` for a card, the frontmatter for a QuestLog issue, and `gh issue view <n> --json title,state` for a GitHub issue. Give each one:
 
-   - **An agent name** that carries the work item: `ql-90` for a QuestLog issue, and `asana-` plus the last six digits of the GID for a card.
+   - **An agent name** that carries the work item: `ql-90` for a QuestLog issue, `issue-123` for a GitHub issue, and `asana-` plus the last six digits of the GID for a card.
    - **A branch** named as `/implement`'s Branch step names it.
 
    Show one row per work item with its ID, name, agent name, and branch. Mark a row "skip" when its card is completed or its issue is closed, when its branch or agent name repeats an earlier row's, or when it is already dispatched. It is already dispatched when any of these exists:
 
    - **The planned branch:** `git branch --list <branch>`, `git worktree list`.
    - **A live agent with the same name:** `scripts/preflight.sh` reads it from Herdr.
-   - **An open pull request of yours whose body names the work item:** `gh pr list --state open --author @me --search '"<GID or ID>" in:body' --json number,headRefName`. Search for the card's GID, not its URL, because Asana writes one card's URL in several forms. Quote the term, so search does not split `QL-90` into `QL` and `90`. Keep `--author @me`: a teammate's pull request can name the same work item, and resuming it would push to their branch. One exception: when no worktree exists for that pull request's `headRefName` and no live agent has the row's agent name, the work item is **released**, not dispatched. A local branch may still exist, because a plain `wt remove` keeps an unmerged branch. When that branch has commits origin lacks, mark the row "skip" and name the branch. Otherwise mark its row "resume", not "skip", and use the pull request's `headRefName` as its branch. Say on the row that the resumed worktree gets new databases, so dev data from before the release is gone. Check every such pull request, not only the first. Skip the row when any one is still dispatched, or when more than one was released, because then no single branch is the one to resume. A released pull request wins over the planned-branch check: its branch can be the planned branch, because a re-dispatch can derive the same slug. When the planned branch exists here under a different name from the released pull request's, skip the row, because the work item is still being worked on there.
+   - **An open pull request of yours whose body names the work item:** `gh pr list --state open --author @me --search '"<GID or ID>" in:body' --json number,headRefName`. Search for the card's GID, not its URL, because Asana writes one card's URL in several forms. Quote the term, so search does not split `QL-90` into `QL` and `90`. A GitHub issue cannot be searched for, because search drops the `#` and matches any `123` in a body. For one, list your open pull requests with their bodies, and keep those with a line that closes the issue or says the pull request is part of it, such as `Closes #123` or `Part of #123`. Keep `--author @me`: a teammate's pull request can name the same work item, and resuming it would push to their branch. One exception: when no worktree exists for that pull request's `headRefName` and no live agent has the row's agent name, the work item is **released**, not dispatched. A local branch may still exist, because a plain `wt remove` keeps an unmerged branch. When that branch has commits origin lacks, mark the row "skip" and name the branch. Otherwise mark its row "resume", not "skip", and use the pull request's `headRefName` as its branch. Say on the row that the resumed worktree gets new databases, so dev data from before the release is gone. Check every such pull request, not only the first. Skip the row when any one is still dispatched, or when more than one was released, because then no single branch is the one to resume. A released pull request wins over the planned-branch check: its branch can be the planned branch, because a re-dispatch can derive the same slug. When the planned branch exists here under a different name from the released pull request's, skip the row, because the work item is still being worked on there.
 
    A lookup that fails stops the check. Never read a failed `herdr`, `git`, or `gh` call as "nothing found", because that launches a second agent onto dispatched work.
 
    A fresh slug can differ from an earlier run's, so the branch check alone misses a re-dispatch.
 
-   [`scripts/preflight.sh`](scripts/preflight.sh) `<branch> <agent name> <GID or ID>` runs every check in this step, including the GitHub name check below, and prints a JSON verdict: `clear`, `skip`, `resume`, or `rename`, with its reason and the branch to launch. Run it once per row, in place of running these lookups yourself. The rules here say what each verdict means.
+   [`scripts/preflight.sh`](scripts/preflight.sh) `<branch> <agent name> <GID, ID, or #N>` runs every check in this step, including the GitHub name check below, and prints a JSON verdict: `clear`, `skip`, `resume`, or `rename`, with its reason and the branch to launch. Run it once per row, in place of running these lookups yourself. The rules here say what each verdict means.
 
    For a row that is neither skipped nor resumed, check that the planned branch name is unused on GitHub too: `git ls-remote --heads origin refs/heads/<branch>` and `gh pr list --head <branch> --state all`. A work item whose earlier pull request closed or merged gets the same slug again. Reusing it would branch from `main` beside the old remote branch, and `/implement` would find the old pull request and stop. When the name is taken, pick a different slug, for example by adding a word from the work item's name.
 
@@ -80,7 +80,7 @@ A **work item** is an Asana card, named by its URL, or a QuestLog issue, named b
    herdr agent prompt ql-90 "/implement QL-90" --wait --until working --until blocked
    ```
 
-   For an Asana card, the prompt is `/implement <card URL>`. The prompt returns once the agent starts its turn. Each agent pauses when `/implement` needs a decision, so `blocked` is expected. A resumed agent finds its open pull request, and `/implement` sends it straight to the review feedback.
+   For an Asana card, the prompt is `/implement <card URL>`. For a GitHub issue, it is `/implement #123`. The prompt returns once the agent starts its turn. Each agent pauses when `/implement` needs a decision, so `blocked` is expected. A resumed agent finds its open pull request, and `/implement` sends it straight to the review feedback.
 
    A PR row's prompt names no skill. The user decides what runs, and `/code-review` in particular needs an effort level that only the user picks. The prompt has the agent read the pull request's body and comments first. `/code-review` runs as a separate agent that sees only the diff, and its findings come back to this session. A body often explains a trade-off that turns a finding into a deliberate choice, and a thread may already have raised it. So the session holds both, and weighs each finding against them before the user shapes the review:
 
@@ -113,7 +113,7 @@ Status is done when every linked worktree has a row with all six columns filled,
 
 Release removes a worktree whose work is safe on GitHub, so the user can move on while its pull request waits. The pull request and the remote branch stay. Launch resumes it later. [ADR 0004](https://github.com/zorn-rxv/dotfiles/blob/main/docs/adr/0004-release-needs-a-pushed-head.md) records why Release, unlike Clean, removes unmerged work.
 
-1. **Find the worktrees.** The argument names work items, branches, pull requests, or `all`. A pull request's number or URL names its `headRefName`, from `gh pr view <number or URL> --json headRefName,url,isCrossRepository`. Refuse a pull request from another repo or a fork, as Launch does, because its branch name can match an unrelated worktree here. For a work item, search as Launch step 4 does, with `--author @me`, but with `--state all --json number,state,headRefName,headRefOid`. The search can return several pull requests, such as an earlier merged one. Use the one whose `headRefName` has a linked worktree in `git worktree list`. When none does, report the work item as not releasable. `all` means every linked worktree that passes the check in step 2. Never release the primary checkout.
+1. **Find the worktrees.** The argument names work items, branches, pull requests, or `all`. A pull request's number or URL names its `headRefName`, from `gh pr view <number or URL> --json headRefName,url,isCrossRepository`. Refuse a pull request from another repo or a fork, as Launch does, because its branch name can match an unrelated worktree here. For a work item, search as Launch step 4 does, with `--author @me`, but with `--state all --json number,state,headRefName,headRefOid`. For a GitHub issue, add `body` to the fields and `--limit 500`, drop the search, and keep the pull requests with a line that names the issue, as Launch step 4 does. The search can return several pull requests, such as an earlier merged one. Use the one whose `headRefName` has a linked worktree in `git worktree list`. When none does, report the work item as not releasable. `all` means every linked worktree that passes the check in step 2. Never release the primary checkout.
 
 2. **Check each one.** A worktree is releasable only when all of these hold:
 

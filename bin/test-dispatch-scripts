@@ -289,15 +289,16 @@ echo '[]' >"$fake/mine.json"
 # A GitHub issue's term is #N, and search drops the #, so "#7" would match any
 # 7 in a body. Only a line that closes the issue, or says the PR is part of it,
 # ties a PR to the issue.
-echo '[{"number":25,"headRefName":"released-d","body":"Follows PR #7.\n\nCloses #8"}]' >"$fake/mine.json"
+mine_with_body() { jq -n --arg body "$1" '[{number: 25, headRefName: "released-d", body: $body}]' >"$fake/mine.json"; }
+mine_with_body $'Follows PR #7.\n\nCloses #8'
 check "my PR that only mentions an issue number does not name it" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
-echo '[{"number":25,"headRefName":"released-d","body":"Closes #7\n\nFix it."}]' >"$fake/mine.json"
+mine_with_body $'Closes #7\n\nFix it.'
 check "my released PR that closes the issue resumes" "resume released-d" "$(preflight feature-b issue-7 '#7')"
-echo '[{"number":25,"headRefName":"released-d","body":"Intro.\r\n\r\nfixes #7\r\n"}]' >"$fake/mine.json"
+mine_with_body $'Intro.\r\n\r\nfixes #7\r\n'
 check "any closing keyword on any line names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
-echo '[{"number":25,"headRefName":"released-d","body":"Part of #7"}]' >"$fake/mine.json"
+mine_with_body 'Part of #7'
 check "my PR that is part of the issue names it" "resume released-d" "$(preflight feature-b issue-7 '#7')"
-echo '[{"number":25,"headRefName":"released-d","body":"Closes #70"}]' >"$fake/mine.json"
+mine_with_body 'Closes #70'
 check "a closing line for another issue does not name it" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
 echo '[]' >"$fake/mine.json"
 

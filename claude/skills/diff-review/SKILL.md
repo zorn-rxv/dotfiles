@@ -36,7 +36,7 @@ Before going further, confirm the fixed point resolves (`git rev-parse <fixed-po
 
 Look for the originating spec, in this order:
 
-1. An Asana card URL on the first line of the branch's PR body (`gh pr view --json body`) or in a commit message. Read the card and every comment, as the global Asana rule says.
+1. The work item named on the first line of the branch's PR body (`gh pr view --json body`), or in a commit message. An Asana card URL: read the card and every comment, as the global Asana rule says. A line such as `Closes #123` or `Part of #123`: read that GitHub issue with `gh issue view 123` and its comments with `gh issue view 123 --comments`. A QuestLog ID such as `QL-90`: read its file, which `elixir ~/QuestLog/ql.exs path QL-90` prints.
 2. A path the user passed as an argument.
 3. A PRD/spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
 4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".

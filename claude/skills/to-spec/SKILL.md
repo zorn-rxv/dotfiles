@@ -1,6 +1,6 @@
 ---
 name: to-spec
-description: Turn the current conversation into a spec and publish it as an Asana task — synthesis of what you have already discussed, not a fresh interview.
+description: Turn the current conversation into a spec and publish it as an Asana card — synthesis of what you have already discussed, not a fresh interview.
 disable-model-invocation: true
 license: MIT
 metadata:
@@ -15,7 +15,7 @@ Takes the current conversation and codebase understanding and produces a spec (y
 
 **Synthesize, do not interview.** Work only from what has already been settled. If the decisions are not settled yet, say so and stop — `/grill` is the tool for settling them.
 
-Specs live in Asana, as a task on the repo's board. The global Asana rule names the board and the section new tasks go in.
+Specs live in Asana, as a card on the repo's board. The global Asana rule names the board and the section new cards go in.
 
 ## Process
 

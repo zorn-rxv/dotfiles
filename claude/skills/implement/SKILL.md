@@ -1,7 +1,7 @@
 ---
 name: implement
-description: Build an Asana task end to end — branch, TDD, review, PR, and the review feedback loop.
-argument-hint: "Asana task URL, or a spec path"
+description: Build an Asana card end to end — branch, TDD, review, PR, and the review feedback loop.
+argument-hint: "Asana card URL, or a spec path"
 license: MIT
 disable-model-invocation: true
 metadata:
@@ -13,11 +13,11 @@ metadata:
   note: substantially rewritten — upstream was five lines with no branch, PR, or review-response steps
 ---
 
-Take a piece of work from an Asana task to a pull request with its review threads answered. The steps are ordered and each has a bar to clear; do not run ahead of them.
+Take a piece of work from an Asana card to a pull request with its review threads answered. The steps are ordered and each has a bar to clear; do not run ahead of them.
 
 ## 1. Read the work
 
-The argument is an Asana task URL, or a path to a spec. A QuestLog ID such as `QL-90` names an issue file in `~/QuestLog/<repo>/`; `elixir ~/QuestLog/ql.exs path QL-90` prints its path, and that file is the spec. For a task, read its description, subtasks, and dependencies with `get_task`, **and every comment** with `get_task_stories`, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them.
+The argument is an Asana card URL, or a path to a spec. A QuestLog ID such as `QL-90` names an issue file in `~/QuestLog/<repo>/`; `elixir ~/QuestLog/ql.exs path QL-90` prints its path, and that file is the spec. For a task, read its description, subtasks, and dependencies with `get_task`, **and every comment** with `get_task_stories`, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them.
 
 If the work is not settled enough to build, stop and say so. `/grill` settles it; `/to-tickets` splits it when it is settled but too big for one branch. Neither is something to push through.
 
@@ -37,7 +37,7 @@ git checkout main && git pull --ff-only
 git checkout -b zorn/<short-slug>
 ```
 
-The slug is a few kebab-case words taken from the task's name, not the whole name. The task URL goes in the PR body, and that link is what ties the work back to its task. For a QuestLog issue, the PR number in the issue's `prs` list is the tie instead.
+The slug is a few kebab-case words taken from the card's or issue's name, not the whole name. The card URL goes in the PR body, and that link is what ties the work back to its card. For a QuestLog issue, the PR number in the issue's `prs` list is the tie instead.
 
 ## 3. Build with TDD
 
@@ -69,7 +69,7 @@ Then list the pages the change touches, so the user can check them by hand witho
 
 ## 5. Push and open the PR
 
-Push the branch, then hand off to `pull-request`. It owns the body and the opening — the story, the flavor, the reviewer's evidence, and the checks that run before `gh pr create`. Pass it the task URL so it can read the work behind the change. For a QuestLog issue, pass the issue's path instead, so it can record the PR in that issue's `prs` list.
+Push the branch, then hand off to `pull-request`. It owns the body and the opening — the story, the flavor, the reviewer's evidence, and the checks that run before `gh pr create`. Pass it the card URL so it can read the work behind the change. For a QuestLog issue, pass the issue's path instead, so it can record the PR in that issue's `prs` list.
 
 Two things it needs from here that it cannot see on its own. First, when step 4 reached the re-review cap, list the second re-review's fix commits under `Worth a reviewer's attention`, so the reviewer knows where to look closest. Second, carry over the findings from step 4 that you declined and a reviewer might reasonably overturn — a trade-off you picked a side on, a risk you are accepting, a deviation from the task. Leave out false positives, nits, and out-of-scope suggestions; the PR body is for a reviewer who has not seen the work, not a log of the review.
 

@@ -14,7 +14,7 @@ metadata:
 Multi-axis review of the diff between `HEAD` and a fixed point the user supplies:
 
 - **Standards** — does the code conform to this repo's documented coding standards, and, when it touches LiveView, do its assigns hold only what the page needs?
-- **Spec** — does the code faithfully implement the originating Asana task / PRD / spec?
+- **Spec** — does the code faithfully implement the originating Asana card / PRD / spec?
 - **Prose** — are the comments and docs grammatical, and does every function doc and inline comment earn its length?
 - **Tests** — whenever the diff touches code: do the tests flake, do they observe the new behavior, and do they cost more than the behavior needs?
 - **Database** — only when the diff touches the DB or removes a value from an allowed list: are migrations safe to deploy and to roll back, are dependent writes transactional, do queries scale, and do stored rows survive a value the code no longer allows?
@@ -36,7 +36,7 @@ Before going further, confirm the fixed point resolves (`git rev-parse <fixed-po
 
 Look for the originating spec, in this order:
 
-1. An Asana task URL on the first line of the branch's PR body (`gh pr view --json body`) or in a commit message. Read the task and every comment, as the global Asana rule says.
+1. An Asana card URL on the first line of the branch's PR body (`gh pr view --json body`) or in a commit message. Read the card and every comment, as the global Asana rule says.
 2. A path the user passed as an argument.
 3. A PRD/spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
 4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".

@@ -286,6 +286,21 @@ echo '[{"number":24,"headRefName":"released-c"}]' >"$fake/mine.json"
 check "a released PR beside a worktree on the planned branch is skipped" "skip feature-a" "$(preflight feature-a ql-7 QL-7)"
 echo '[]' >"$fake/mine.json"
 
+# A GitHub issue's term is #N, and search drops the #, so "#7" would match any
+# 7 in a body. Only a line that closes the issue, or says the PR is part of it,
+# ties a PR to the issue.
+echo '[{"number":25,"headRefName":"released-d","body":"Follows PR #7.\n\nCloses #8"}]' >"$fake/mine.json"
+check "my PR that only mentions an issue number does not name it" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
+echo '[{"number":25,"headRefName":"released-d","body":"Closes #7\n\nFix it."}]' >"$fake/mine.json"
+check "my released PR that closes the issue resumes" "resume released-d" "$(preflight feature-b issue-7 '#7')"
+echo '[{"number":25,"headRefName":"released-d","body":"Intro.\r\n\r\nfixes #7\r\n"}]' >"$fake/mine.json"
+check "any closing keyword on any line names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
+echo '[{"number":25,"headRefName":"released-d","body":"Part of #7"}]' >"$fake/mine.json"
+check "my PR that is part of the issue names it" "resume released-d" "$(preflight feature-b issue-7 '#7')"
+echo '[{"number":25,"headRefName":"released-d","body":"Closes #70"}]' >"$fake/mine.json"
+check "a closing line for another issue does not name it" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
+echo '[]' >"$fake/mine.json"
+
 echo '[{"number":22,"headRefName":"released-a"},{"number":23,"headRefName":"released-b"}]' >"$fake/mine.json"
 check "two resumable open PRs for one work item are skipped" "skip 2 open PRs of mine name QL-7; release or close all but one" \
   "$( (cd "$primary" && "$scripts/preflight.sh" feature-b ql-7 QL-7) | jq -r '"\(.verdict) \(.reason)"')"
@@ -330,6 +345,12 @@ pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'\nQL-2
 check "my PR naming a QuestLog issue routes to it" "QL-223 QL-223 ql-223" "$(preflight_pr 12 '.work_item | "\(.ref) \(.term) \(.agent)"')"
 pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'https://app.asana.com/1/1206675003684155/project/1214048842830262/task/1214099912345678\r\n\nFix it.'
 check "my PR naming an Asana task routes to it by GID" "1214099912345678 asana-345678" "$(preflight_pr 12 '.work_item | "\(.term) \(.agent)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Closes #42\n\nFix it.'
+check "my PR closing a GitHub issue routes to it" "#42 #42 issue-42" "$(preflight_pr 12 '.work_item | "\(.ref) \(.term) \(.agent)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Part of #42\n\nFix it.'
+check "my PR that is part of a GitHub issue routes to it" "#42 issue-42" "$(preflight_pr 12 '.work_item | "\(.term) \(.agent)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Follows #42.'
+check "a first line that only mentions an issue does not route" "null" "$(preflight_pr 12 .work_item)"
 pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Fix it for QL-223.\n\nQL-223'
 check "a work item named below the first line does not route" "null" "$(preflight_pr 12 .work_item)"
 pr_view 13 released-y teammate OPEN false https://github.com/acme/app/pull/13 'QL-223'

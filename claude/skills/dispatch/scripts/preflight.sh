@@ -6,7 +6,8 @@
 #   preflight.sh --pr <PR number or URL>
 #
 # The search term is what an earlier PR's body would name: an Asana card's
-# GID, or a QuestLog ID such as QL-90. Run it from the primary checkout. It
+# GID, a QuestLog ID such as QL-90, or a GitHub issue as #N. A PR names an
+# issue on a line that closes it, such as "Closes #42", or "Part of #42". Run it from the primary checkout. It
 # runs `git fetch --prune`, so the remote checks see GitHub as it is now, and
 # changes nothing else. It prints:
 #
@@ -38,9 +39,10 @@
 # title, author, mine, which is true when the gh user is the author, and
 # work_item. work_item is null unless the PR is mine and its body's first
 # line names a work item, as the pull-request skill writes it: a QuestLog ID
-# such as QL-90, or an Asana card URL. Then it is {ref, term, agent}: ref for
-# /implement, term to search PR bodies with (the ID, or the card's GID, the
-# last number in its URL), and the work item's agent name. Dispatch launches
+# such as QL-90, a GitHub issue as "Closes #42" or "Part of #42", or an Asana
+# card URL. Then it is {ref, term, agent}: ref for /implement, term to search
+# PR bodies with (the ID, #N for an issue, or the card's GID, the last number
+# in its URL), and the work item's agent name, such as issue-42. Dispatch launches
 # such a PR as its work item, so review feedback goes through /implement.
 # The verdicts:
 #   refuse  the PR belongs to another repo, is not open, or comes from a fork
@@ -125,6 +127,9 @@ if [ -n "$pr_ref" ]; then
         ([($pr.body // "") | splits("\r?\n") | gsub("^\\s+|\\s+$"; "") | select(. != "")] | first // "") as $line
         | if $pr.author.login != $me then null
           elif ($line | test("^QL-[0-9]+$")) then {ref: $line, term: $line, agent: ($line | ascii_downcase)}
+          elif ($line | test("^((close[sd]?|fix(e[sd])?|resolve[sd]?):?|part of) #[0-9]+$"; "i")) then
+            ($line | capture("#(?<n>[0-9]+)$").n) as $n
+            | {ref: ("#" + $n), term: ("#" + $n), agent: ("issue-" + $n)}
           elif ($line | test("^https://app\\.asana\\.com/\\S+$")) then
             ([$line | scan("[0-9]{6,}")] | last) as $gid
             | if $gid == null then null else {ref: $line, term: $gid, agent: ("asana-" + $gid[-6:])} end
@@ -132,9 +137,19 @@ if [ -n "$pr_ref" ]; then
   exit 0
 fi
 
-# Quote the term, so search does not split QL-90 into QL and 90. --author @me
-# keeps a teammate's PR that names the same work item from being resumed.
-my_prs="$(gh pr list --state open --author @me --search "\"$term\" in:body" --json number,headRefName)"
+# --author @me keeps a teammate's PR that names the same work item from being
+# resumed.
+if [[ "$term" =~ ^#([0-9]+)$ ]]; then
+  # A GitHub issue. Search drops the #, so "#7" would match any 7 in a body,
+  # such as "PR #7". A PR names the issue only on a line of its own that
+  # closes it with one of GitHub's keywords, or says the PR is part of it.
+  my_prs="$(gh pr list --state open --author @me --limit 500 --json number,headRefName,body |
+    jq --arg n "${BASH_REMATCH[1]}" '[.[] | select(any((.body // "") | splits("\r?\n");
+      test("^\\s*((close[sd]?|fix(e[sd])?|resolve[sd]?):?|part of) #" + $n + "\\s*$"; "i")))]')"
+else
+  # Quote the term, so search does not split QL-90 into QL and 90.
+  my_prs="$(gh pr list --state open --author @me --search "\"$term\" in:body" --json number,headRefName)"
+fi
 
 # Assign these outside any condition, so a failed lookup aborts. Inside the
 # condition, it would read as "the name is unused".

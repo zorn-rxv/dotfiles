@@ -27,7 +27,9 @@ Resolving collapses the thread, so I lose the chance to check the fix against th
 
 ## Asana
 
-Work is tracked as Asana tasks, not GitHub issues. A task's identity is its URL; its GID is the last number in that URL. Read a task with `get_task`, and read the whole comment thread with `get_task_stories` and `resource_subtype: comment_added`, because `get_task` returns only the latest few comments.
+verify-doctor is moving its work tracking to GitHub Issues, as decided in QL-397. Asana cards hold the work the client should see, and GitHub issues hold everything else, including how each Asana card is delivered. Until the move finishes, most of my issues are still in QuestLog, so look in both places. A follow-up filed as a GitHub issue is correct, so do not flag it. Call an Asana item an "Asana card", not a task or a ticket.
+
+A card's identity is its URL; its GID is the last number in that URL. Read a card with `get_task`, and read the whole comment thread with `get_task_stories` and `resource_subtype: comment_added`, because `get_task` returns only the latest few comments.
 
 Each repo's board:
 

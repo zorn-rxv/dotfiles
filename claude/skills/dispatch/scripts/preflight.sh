@@ -5,7 +5,7 @@
 #   preflight.sh <branch> <agent-name> <search-term>
 #   preflight.sh --pr <PR number or URL>
 #
-# The search term is what an earlier PR's body would name: an Asana task's
+# The search term is what an earlier PR's body would name: an Asana card's
 # GID, or a QuestLog ID such as QL-90. Run it from the primary checkout. It
 # runs `git fetch --prune`, so the remote checks see GitHub as it is now, and
 # changes nothing else. It prints:
@@ -38,8 +38,8 @@
 # title, author, mine, which is true when the gh user is the author, and
 # work_item. work_item is null unless the PR is mine and its body's first
 # line names a work item, as the pull-request skill writes it: a QuestLog ID
-# such as QL-90, or an Asana task URL. Then it is {ref, term, agent}: ref for
-# /implement, term to search PR bodies with (the ID, or the task's GID, the
+# such as QL-90, or an Asana card URL. Then it is {ref, term, agent}: ref for
+# /implement, term to search PR bodies with (the ID, or the card's GID, the
 # last number in its URL), and the work item's agent name. Dispatch launches
 # such a PR as its work item, so review feedback goes through /implement.
 # The verdicts:
@@ -133,7 +133,7 @@ if [ -n "$pr_ref" ]; then
 fi
 
 # Quote the term, so search does not split QL-90 into QL and 90. --author @me
-# keeps a teammate's PR that names the same task from being resumed.
+# keeps a teammate's PR that names the same work item from being resumed.
 my_prs="$(gh pr list --state open --author @me --search "\"$term\" in:body" --json number,headRefName)"
 
 # Assign these outside any condition, so a failed lookup aborts. Inside the

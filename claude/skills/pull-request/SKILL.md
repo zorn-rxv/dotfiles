@@ -14,7 +14,7 @@ A PR body has one reader: someone without your context, who will skim anything l
 
 ## 1. Read the change and name its flavor
 
-`git diff main...HEAD` for the change. For the Asana task behind it, read the description and every comment, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them. For a QuestLog issue, read the issue file you were given.
+`git diff main...HEAD` for the change. For the Asana card behind it, read the description and every comment, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them. For a QuestLog issue, read the issue file you were given.
 
 Three flavors, told apart by what the reviewer cannot get from the diff alone:
 
@@ -28,7 +28,7 @@ Name the flavor before drafting. It decides which moves below apply.
 
 Four moves, in order. Name each heading after its own content — `Three findings that change the export format`, `What changes in a browser` — rather than reaching for `Summary` or `What changed`.
 
-1. **Open with what this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The task link goes above this paragraph, as the checks below require.
+1. **Open with what this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The card link goes above this paragraph, as the checks below require.
 2. **Disclose the risk.** Say what could break and for whom, and how to undo it — "A revert undoes this", or "A revert won't undo this: the migration drops `legacy_notes`." Name what a revert would not restore. Then say what did *not* change and what the suite says — "No production behavior changes here; the suite is unchanged at 327 passing." Keep the disclosure short: it is what a reviewer leans on to decide how hard to look.
 3. **Carry the substance under content-named headings.** Lead each with a claim rather than a topic. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo.
 4. **End with `Worth a reviewer's attention`.** Bold-led bullets, one per judgment call the reviewer might overturn — a skipped lint rule, a deviation from what the task specified, a trade-off you picked a side on. This is the section that earns the review; write it even when the list has one item.
@@ -68,7 +68,7 @@ Stack the pair vertically rather than side by side — two half-width images mak
 Mechanical checks, no judgment in any of them:
 
 - **Title is a Conventional Commit.** When a workflow in `.github/workflows/` runs `amannn/action-semantic-pull-request`, the title must match its `types` list and `subjectPattern`; read them from that workflow, because the repo's lint wins. With no such workflow, still write `type: subject`, with a type from `fix`, `feat`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`, a scope in parentheses only when it helps, and a subject that starts lowercase, such as `docs: add a first pass at a ubiquitous language glossary`. Recent PR titles do not decide the format, so a repo with plain-sentence history still gets a Conventional Commits title.
-- **Task link present** — the Asana task URL alone on the first line of the body. Work from a QuestLog issue has no link to give, because the QuestLog repo is private. Put the issue's ID, such as `QL-90`, alone on the first line as plain text instead.
+- **Card link present** — the Asana card URL alone on the first line of the body. Work from a QuestLog issue has no link to give, because the QuestLog repo is private. Put the issue's ID, such as `QL-90`, alone on the first line as plain text instead.
 - **Paragraphs are single unwrapped lines.**
 - **Every local image or video path in the body is absolute and gets an `--attach` for the same file.** An unmatched reference ships as a broken image, and `gh` still exits 0.
 

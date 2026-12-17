@@ -1,6 +1,6 @@
 ---
 name: to-tickets
-description: Break a plan, spec, or conversation into tracer-bullet tickets that declare what blocks them, published as Asana tasks.
+description: Break a plan, spec, or conversation into tracer-bullet tickets that declare what blocks them, published as Asana cards.
 disable-model-invocation: true
 license: MIT
 metadata:
@@ -15,13 +15,13 @@ metadata:
 
 Break a plan, spec, or conversation into a set of **tickets** — tracer-bullet vertical slices, each declaring the tickets that **block** it.
 
-Tickets are Asana tasks on the repo's board. The global Asana rule names the board and the section new tasks go in.
+Tickets are Asana cards on the repo's board. The global Asana rule names the board and the section new cards go in.
 
 ## Process
 
 ### 1. Gather context
 
-Work from whatever is already in the conversation context. If the user passes a reference (a spec path, or an Asana task URL) as an argument, fetch it and read its full description and every comment, as the global Asana rule says.
+Work from whatever is already in the conversation context. If the user passes a reference (a spec path, or an Asana card URL) as an argument, fetch it and read its full description and every comment, as the global Asana rule says.
 
 ### 2. Explore the codebase (optional)
 
@@ -64,23 +64,23 @@ Iterate until the user approves the breakdown.
 
 ### 5. Publish the tickets
 
-Publish the approved tickets with `create_tasks`, in dependency order — blockers first, so each ticket's **Blocked by** section can link tasks that already exist. When the source is an Asana task, create each ticket as a subtask of it by setting `parent`. Otherwise create them in the project and section the global Asana rule names.
+Publish the approved tickets with `create_tasks`, in dependency order — blockers first, so each ticket's **Blocked by** section can link cards that already exist. When the source is an Asana card, create each ticket as a subtask of it by setting `parent`. Otherwise create them in the project and section the global Asana rule names.
 
 Then record each ticket's blockers as Asana dependencies: `update_tasks` with `add_dependencies` on each blocked ticket, listing its blockers' GIDs. The body's **Blocked by** section mirrors them, so they stay readable without opening the dependency panel.
 
 Read the edges back with `get_task` on each blocked ticket and confirm its `dependencies` before moving on. A ticket whose body says "Blocked by" while Asana records no dependency looks wired and is not.
 
-Give the user each new task's URL.
+Give the user each new card's URL.
 
 Work the **frontier**: any ticket whose blockers are all complete. For a purely linear chain that means top to bottom.
 
-Adding subtasks is the only change to a parent task; its description, status, and completion stay as they are.
+Adding subtasks is the only change to a parent card; its description, status, and completion stay as they are.
 
 <ticket-template>
 
 ## Parent
 
-A link to the parent task (if the source was an existing task, otherwise omit this section).
+A link to the parent card (if the source was an existing card, otherwise omit this section).
 
 ## What to build
 
@@ -93,7 +93,7 @@ The end-to-end behavior this ticket makes work, from the user's perspective — 
 
 ## Blocked by
 
-- A link to each blocking task, or "None — can start immediately".
+- A link to each blocking card, or "None — can start immediately".
 
 </ticket-template>
 

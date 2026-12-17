@@ -17,7 +17,7 @@ Take a piece of work from an Asana card, a QuestLog issue, or a GitHub issue to 
 
 ## 1. Read the work
 
-The argument is an Asana card URL, a GitHub issue, or a path to a spec. Work is moving from QuestLog to GitHub Issues in batches, so until the move finishes, a work item can be any of these:
+The argument is an Asana card URL, a QuestLog ID, a GitHub issue, or a path to a spec. Work is moving from QuestLog to GitHub Issues in batches, so until the move finishes, a work item can be any of these:
 
 - **An Asana card:** read its description, subtasks, and dependencies with `get_task`, **and every comment** with `get_task_stories`, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them.
 - **A QuestLog issue:** a QuestLog ID such as `QL-90` names an issue file in `~/QuestLog/<repo>/`; `elixir ~/QuestLog/ql.exs path QL-90` prints its path, and that file is the spec. An issue that moved to GitHub is closed, and its Resolution links its GitHub issue. Work that GitHub issue instead.
@@ -30,7 +30,7 @@ If the work is not settled enough to build, stop and say so. `/grill` settles it
 In a linked worktree, the global Worktrees rule governs this step. Check the branch's PR first:
 
 - **The PR has merged or closed:** stop, and give the user the `git fetch && wt herdr …` command from that rule.
-- **The PR links a different task from the one you were given:** stop, and give the user the same command. Each task gets its own worktree. For a QuestLog issue, the PR belongs to it only when the issue's `prs` list holds the PR's number. For a GitHub issue, the PR belongs to it only when a line of the PR body closes the issue or says the PR is part of it, such as `Closes #123` or `Part of #123`.
+- **The PR links a different work item from the one you were given:** stop, and give the user the same command. Each work item gets its own worktree. For a QuestLog issue, the PR belongs to it only when the issue's `prs` list holds the PR's number. For a GitHub issue, the PR belongs to it only when a line of the PR body closes the issue or says the PR is part of it, such as `Closes #123` or `Part of #123`.
 - **No PR yet:** work on the current branch, and skip the commands below.
 - **The PR for this task is still open:** the build is done, and the worktree is back for review. Work on the current branch, and go straight to step 6. Before you start its watcher, delete the watcher's state file for this PR, `${TMPDIR:-/tmp}/pr-feedback-seen-<owner>-<repo>-<pr-number>.txt`. That file outlives the worktree, so an earlier session's watcher may have marked comments as seen that nobody answered. The new watcher then reports every comment again. Skip any thread that already has your reply.
 
@@ -41,7 +41,7 @@ git checkout main && git pull --ff-only
 git checkout -b zorn/<short-slug>
 ```
 
-The slug is a few kebab-case words taken from the card's name or the issue's title, not the whole name. The card URL goes in the PR body, and that link is what ties the work back to its card. For a QuestLog issue, the PR number in the issue's `prs` list is the tie instead. For a GitHub issue, the tie is the `Closes #123` or `Part of #123` line that `pull-request` writes.
+The slug is a few kebab-case words taken from the card's name or the issue's title, not the whole name or title. The card URL goes in the PR body, and that link is what ties the work back to its card. For a QuestLog issue, the PR number in the issue's `prs` list is the tie instead. For a GitHub issue, the tie is the `Closes #123` or `Part of #123` line that `pull-request` writes.
 
 ## 3. Build with TDD
 

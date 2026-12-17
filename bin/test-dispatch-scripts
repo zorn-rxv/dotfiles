@@ -22,6 +22,9 @@ mkdir -p "$scratch/bin" "$fake"
 
 # gh: `pr list --head <b>` reads fake/prs-<b with / as _>.json, `pr list
 # --author` reads fake/mine.json, and `pr checks <n>` reads fake/checks-<n>.json.
+# `pr list --author` keeps only the fields its --json names, as gh does, so a
+# field the script forgets to ask for reads as missing. It fails while
+# fake/mine.fail exists.
 # `pr list --head <b>` fails while fake/prs-<b>.fail exists. `pr checks <n>`
 # exits non-zero when a check is not passing, as gh does, and still prints its
 # JSON. With fake/checks-<n>.none, it says "no checks reported". With neither
@@ -37,12 +40,15 @@ fake="$FAKE_DIR"
 case "$1 $2" in
   'pr list')
     shift 2
-    head="" author=""
+    head="" author="" fields=""
     while [ $# -gt 0 ]; do
-      case "$1" in --head) head="$2"; shift ;; --author) author="$2"; shift ;; esac
+      case "$1" in --head) head="$2"; shift ;; --author) author="$2"; shift ;; --json) fields="$2"; shift ;; esac
       shift
     done
-    if [ -n "$author" ]; then cat "$fake/mine.json" 2>/dev/null || echo '[]'
+    if [ -n "$author" ] && [ -e "$fake/mine.fail" ]; then echo 'HTTP 502' >&2; exit 1
+    elif [ -n "$author" ]; then
+      { cat "$fake/mine.json" 2>/dev/null || echo '[]'; } |
+        jq --arg f "$fields" '[.[] | with_entries(select(.key as $k | $f | split(",") | index($k)))]'
     elif [ -e "$fake/prs-${head//\//_}.fail" ]; then echo 'HTTP 502' >&2; exit 1
     else cat "$fake/prs-${head//\//_}.json" 2>/dev/null || echo '[]'; fi
     ;;
@@ -286,9 +292,7 @@ echo '[{"number":24,"headRefName":"released-c"}]' >"$fake/mine.json"
 check "a released PR beside a worktree on the planned branch is skipped" "skip feature-a" "$(preflight feature-a ql-7 QL-7)"
 echo '[]' >"$fake/mine.json"
 
-# A GitHub issue's term is #N, and search drops the #, so "#7" would match any
-# 7 in a body. Only a line that closes the issue, or says the PR is part of it,
-# ties a PR to the issue.
+# A GitHub issue's term is #N, which search cannot find, so preflight reads PR bodies.
 mine_with_body() { jq -n --arg body "$1" '[{number: 25, headRefName: "released-d", body: $body}]' >"$fake/mine.json"; }
 mine_with_body $'Follows PR #7.\n\nCloses #8'
 check "my PR that only mentions an issue number does not name it" "clear feature-b" "$(preflight feature-b issue-7 '#7')"
@@ -296,6 +300,8 @@ mine_with_body $'Closes #7\n\nFix it.'
 check "my released PR that closes the issue resumes" "resume released-d" "$(preflight feature-b issue-7 '#7')"
 mine_with_body $'Intro.\r\n\r\nfixes #7\r\n'
 check "any closing keyword on any line names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
+mine_with_body $'Fixed: #7\nFix it.'
+check "a past-tense keyword with a colon names the issue" "resume released-d" "$(preflight feature-b issue-7 '#7')"
 mine_with_body 'Part of #7'
 check "my PR that is part of the issue names it" "resume released-d" "$(preflight feature-b issue-7 '#7')"
 mine_with_body 'Closes #70'
@@ -317,6 +323,8 @@ runs() { (cd "$primary" && "$scripts/preflight.sh" "$@") >/dev/null 2>&1 && echo
 with_marker() { local marker="$1"; shift; touch "$fake/$marker"; runs "$@"; rm "$fake/$marker"; }
 check "a failed Herdr lookup aborts preflight" "abort ok" \
   "$(with_marker herdr.fail feature-b ql-6 QL-6) $(runs feature-b ql-6 QL-6)"
+check "a failed lookup of my PRs for an issue aborts preflight" "abort ok" \
+  "$(with_marker mine.fail feature-b issue-6 '#6') $(runs feature-b issue-6 '#6')"
 check "a failed old-PR lookup aborts preflight" "abort ok" \
   "$(with_marker prs-feature-e.fail feature-e ql-6 QL-6) $(runs feature-e ql-6 QL-6)"
 echo '{}' >"$fake/agents.json"
@@ -348,6 +356,8 @@ pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'https:
 check "my PR naming an Asana task routes to it by GID" "1214099912345678 asana-345678" "$(preflight_pr 12 '.work_item | "\(.term) \(.agent)"')"
 pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Closes #42\n\nFix it.'
 check "my PR closing a GitHub issue routes to it" "#42 #42 issue-42" "$(preflight_pr 12 '.work_item | "\(.ref) \(.term) \(.agent)"')"
+pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'closes #42\n\nFix it.'
+check "a lowercase closing keyword routes to the issue" "issue-42" "$(preflight_pr 12 .work_item.agent)"
 pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Part of #42\n\nFix it.'
 check "my PR that is part of a GitHub issue routes to it" "#42 issue-42" "$(preflight_pr 12 '.work_item | "\(.term) \(.agent)"')"
 pr_view 12 released-x me OPEN false https://github.com/acme/app/pull/12 $'Follows #42.'

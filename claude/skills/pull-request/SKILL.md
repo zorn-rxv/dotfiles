@@ -14,7 +14,7 @@ A PR body has one reader: someone without your context, who will skim anything l
 
 ## 1. Read the change and name its flavor
 
-`git diff main...HEAD` for the change. For the Asana card behind it, read the description and every comment, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them. For a QuestLog issue, read the issue file you were given.
+`git diff main...HEAD` for the change. For the Asana card behind it, read the description and every comment, as the global Asana rule says. Decisions get made in comment threads, and a read of the description alone misses them. For a QuestLog issue, read the issue file you were given. For a GitHub issue, read its body with `gh issue view <n>` and every comment with `gh issue view <n> --comments`.
 
 Three flavors, told apart by what the reviewer cannot get from the diff alone:
 
@@ -28,7 +28,7 @@ Name the flavor before drafting. It decides which moves below apply.
 
 Four moves, in order. Name each heading after its own content — `Three findings that change the export format`, `What changes in a browser` — rather than reaching for `Summary` or `What changed`.
 
-1. **Open with what this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The card link goes above this paragraph, as the checks below require.
+1. **Open with what this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The line that names the work item, such as the card link, goes above this paragraph, as the checks below require.
 2. **Disclose the risk.** Say what could break and for whom, and how to undo it — "A revert undoes this", or "A revert won't undo this: the migration drops `legacy_notes`." Name what a revert would not restore. Then say what did *not* change and what the suite says — "No production behavior changes here; the suite is unchanged at 327 passing." Keep the disclosure short: it is what a reviewer leans on to decide how hard to look.
 3. **Carry the substance under content-named headings.** Lead each with a claim rather than a topic. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo.
 4. **End with `Worth a reviewer's attention`.** Bold-led bullets, one per judgment call the reviewer might overturn — a skipped lint rule, a deviation from what the task specified, a trade-off you picked a side on. This is the section that earns the review; write it even when the list has one item.
@@ -68,7 +68,10 @@ Stack the pair vertically rather than side by side — two half-width images mak
 Mechanical checks, no judgment in any of them:
 
 - **Title is a Conventional Commit.** When a workflow in `.github/workflows/` runs `amannn/action-semantic-pull-request`, the title must match its `types` list and `subjectPattern`; read them from that workflow, because the repo's lint wins. With no such workflow, still write `type: subject`, with a type from `fix`, `feat`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`, a scope in parentheses only when it helps, and a subject that starts lowercase, such as `docs: add a first pass at a ubiquitous language glossary`. Recent PR titles do not decide the format, so a repo with plain-sentence history still gets a Conventional Commits title.
-- **Card link present** — the Asana card URL alone on the first line of the body. Work from a QuestLog issue has no link to give, because the QuestLog repo is private. Put the issue's ID, such as `QL-90`, alone on the first line as plain text instead.
+- **Work item named on the first line** — alone, in the form for its tracker:
+  - **An Asana card:** the card URL.
+  - **A QuestLog issue:** the issue's ID, such as `QL-90`, as plain text. It has no link to give, because the QuestLog repo is private.
+  - **A GitHub issue:** `Closes #123` when the PR finishes the issue. GitHub then lists the PR on the issue and closes the issue when the PR merges. Write `Part of #123` instead when the issue stays open for more PRs. `Part of #123` only mentions the issue, so the PR shows in the issue's timeline but not in its Development sidebar.
 - **Paragraphs are single unwrapped lines.**
 - **Every local image or video path in the body is absolute and gets an `--attach` for the same file.** An unmatched reference ships as a broken image, and `gh` still exits 0.
 
@@ -82,6 +85,6 @@ gh pr create --draft --title "<title>" --body-file <path> --attach <scratch>/bef
 
 A failed attachment still creates the PR and prints its URL, but `gh` exits non-zero. Recover with `gh pr edit <n> --body-file <path>` and every `--attach` again, since the original body file still holds the local paths.
 
-When `gh pr create` has made a new PR for a QuestLog issue, add its number to that issue's `prs` list now, while the number is at hand, with `elixir ~/QuestLog/ql.exs pr <ID> <number>`. This holds after a failed attachment too, once the recovery is done. Skip it when you only rewrote an existing PR's body, or when `prs` already lists the number. Then commit and push QuestLog with `ql.exs sync`, as the global QuestLog rule says.
+When `gh pr create` has made a new PR for a QuestLog issue, add its number to that issue's `prs` list now, while the number is at hand, with `elixir ~/QuestLog/ql.exs pr <ID> <number>`. This holds after a failed attachment too, once the recovery is done. Skip it when you only rewrote an existing PR's body, or when `prs` already lists the number. Then commit and push QuestLog with `ql.exs sync`, as the global QuestLog rule says. A GitHub issue needs neither step, because the `Closes #123` or `Part of #123` line links the issue and the PR.
 
 Report the PR as a draft, and say that `gh pr ready <n>` asks for peer review once the user is happy with it. Reviews come from people after that, so the work is not finished when the draft exists. `implement` step 6 owns the review loop and its script.

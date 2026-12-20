@@ -52,8 +52,8 @@ CODE_MARK = "\x00"
 # pipe, because a bare `---` is a thematic break.
 TABLE_DELIMITER = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
 # Whichever of a code span and an HTML comment starts first wins, so the two
-# are found in one left-to-right pass.
-SPAN_OR_COMMENT = re.compile(r"`+|<!--")
+# are found in one left-to-right pass. A backslash-escaped backtick is text.
+SPAN_OR_COMMENT = re.compile(r"(?<!\\)`+|<!--")
 BLANK_LINE = re.compile(r"\n[ \t]*\n")
 # Inside a code span, markup renders as text. Removing these characters keeps
 # a span such as `<details>` from opening a block that hides the rest.

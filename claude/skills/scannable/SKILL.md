@@ -36,7 +36,7 @@ Save the draft as a Markdown file, then measure it:
 python3 ~/.claude/skills/scannable/scripts/measure.py <draft.md>
 ```
 
-It prints the visible `words`, an estimated `reading` time, and the counts of `pictures`, `tables`, and `code blocks` outside `<details>`. The script decides what is visible, so compare its `words` to the budget and do not count by eye.
+The script decides what is visible, so take the count from its `words` line and compare that to the budget.
 
 ## 2. Edit
 

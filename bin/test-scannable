@@ -71,6 +71,10 @@ class CountsVisibleWords(unittest.TestCase):
     def test_backtick_inside_a_comment_opens_no_code_span(self):
         self.assertEqual(words("<!-- don't use ` here -->\nUse `foo` now please.\n"), 4)
 
+    def test_escaped_backtick_opens_no_code_span(self):
+        draft = "Use \\` sparingly and wrap `<details>` here.\n\nMany more visible words follow after this line.\n"
+        self.assertEqual(words(draft), 14)
+
     def test_comment_opener_inside_inline_code_is_text(self):
         self.assertEqual(words("Mention `<!--` in code, then more words.\n"), 6)
 

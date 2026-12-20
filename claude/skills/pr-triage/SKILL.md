@@ -10,7 +10,7 @@ You are doing **triage**: sorting every open pull request by how urgently the us
 
 ## Steps
 
-1. **Gather the facts.** From the directory you are working in, run `python3 ~/.claude/skills/pr-triage/scripts/pr_facts.py [owner/repo]`, and save its output in the scratchpad. Without an argument the script reads the repo of the current directory. So do not `cd` into the skill's directory to run it: that directory is in the dotfiles repo, and the script would find no open pull requests there. Done when you have the JSON.
+1. **Gather the facts.** From the target repo's directory, run `python3 ~/.claude/skills/pr-triage/scripts/pr_facts.py [owner/repo]`, and save its output in the scratchpad. Without an argument the script reads the repo of the current directory. Do not `cd` into the skill's directory first. That directory is in the dotfiles repo, so the script would triage the wrong repo. Done when you have the JSON.
 
 2. **Read what is waiting.** For each pull request in tier `red` or `yellow`, read every item in `waiting_threads` and `new_comments`. For a `ready-to-merge` pull request, also read its `review_notes`, since an approval can name a hold. An excerpt that ends in `…` is cut off, so read the whole comment with `gh pr view <n> --comments` for a top-level comment, or `gh api repos/<repo>/pulls/<n>/comments` for a thread. Done when you can say in one sentence what the items ask of the user, such as "3 of 8 replies are bug fixes worth checking".
 

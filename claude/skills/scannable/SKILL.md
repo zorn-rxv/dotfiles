@@ -54,7 +54,7 @@ Make these passes in order, and re-measure after each one. Always make the first
    </details>
    ```
 
-3. **Cut words that carry no fact.** This means a restatement of a fact the draft keeps elsewhere, narration of how you worked, hedges, and a closing summary of what came before it. A hedge only softens a claim. A caveat names a condition, so it is a fact. A fact you would cut goes into `<details>` instead, even a small one such as a number, a link, or a caveat. Moving it costs no visible words. Only the person who wrote the draft knows which fact a reader will need.
+3. **Cut words that carry no fact.** This means a restatement of a fact the draft keeps elsewhere, narration of how you worked, filler softeners such as "just" or "I think", and a closing summary of what came before it. A word that states uncertainty, such as "likely", is a qualifier, and a caveat names a condition, so both carry a fact. A fact you would cut goes into `<details>` instead, even a small one such as a number, a link, or a caveat. Moving it costs no visible words. Only the person who wrote the draft knows which fact a reader will need.
 4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole, unless it carries one of the four things below that stay visible. Move one such sentence at a time, and stop once the draft fits.
 
 Four things stay visible whatever the count, because a reader who never opens `<details>` still needs them:
@@ -68,7 +68,7 @@ When the draft cannot fit its budget without hiding one of those four, stop edit
 
 ## 3. Report
 
-Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Put a missing fact back into `<details>`, or into the visible text when it is one of the four things that stay visible. Then re-measure, and when the draft is over budget again, return to the Edit passes.
+Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Put a missing fact back where it was, and restore a changed fact to its original claim. Then re-measure, and when the draft is over budget again, return to the Edit passes.
 
 Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
 

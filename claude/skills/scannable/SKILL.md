@@ -30,7 +30,7 @@ When no row fits a post for a teammate, use the closest kind, and say which one 
 
 ## 1. Measure
 
-Save the draft as a Markdown file, then measure it:
+Save the draft as a Markdown file, and keep a copy of it as it arrived, for the fact check in step 3. Then measure the draft:
 
 ```
 python3 ~/.claude/skills/scannable/scripts/measure.py <draft.md>
@@ -54,8 +54,8 @@ Make these passes in order, and re-measure after each one. Always make the first
    </details>
    ```
 
-3. **Cut what changes nothing the reader does next.** This includes restated context the reader already has, narration of how you worked, hedges, and a closing summary of what came before it.
-4. **Tighten each sentence** under the global rules: one idea, active voice, present tense.
+3. **Cut words that carry no fact.** This means restated context the reader already has, narration of how you worked, hedges, and a closing summary of what came before it. A fact goes into `<details>`, never out of the draft, even a small one such as a number, a seed, a link, or a caveat. Moving it costs no visible words, and only the author knows which fact a reader will need.
+4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole.
 
 Four things stay visible whatever the count, because a reader who never opens `<details>` still needs them:
 
@@ -70,4 +70,6 @@ When the draft cannot fit its budget without hiding one of those four, stop edit
 
 Write the edited draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
 
-The edit is done when two things hold. The draft fits its budget, or the user has approved the overage. And the count you report comes from the last run of `measure.py`.
+Before you report, read the original draft against the edit, one sentence at a time. Each fact in the original must still be in the edit, visible or inside `<details>`, and say what it said before. Put back any fact that is missing, and re-measure.
+
+The edit is done when three things hold. The draft fits its budget, or the user has approved the overage. Every fact in the original is still in the draft. And the count you report comes from the last run of `measure.py`.

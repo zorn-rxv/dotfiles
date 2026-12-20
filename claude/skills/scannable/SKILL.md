@@ -26,11 +26,11 @@ Budgets count visible words only. Text inside `<details>` is free, except the `<
 | Discussion post | 250 |
 | Asana card, Problem and Solution | 120 |
 
-When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, and a full spec have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. Measure those two sections alone.
+When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, and a full spec have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. For a card, read each `<details>` in this skill as the sections below Problem and Solution. Measure Problem and Solution alone.
 
 ## 1. Measure
 
-Save the draft as a Markdown file, then measure it:
+Save the draft as a Markdown file. Keep a copy of it as it arrived, the original, for the fact check before you report. Then measure the draft:
 
 ```
 python3 ~/.claude/skills/scannable/scripts/measure.py <draft.md>
@@ -43,7 +43,7 @@ The script decides what is visible, so take the count from its `words` line and 
 Make these passes in order, and re-measure after each one. Always make the first pass, because a draft within its budget can still bury its lead. After it, stop at the first pass that brings the draft within its budget.
 
 1. **Lead with the outcome.** The first sentence says what happened, what you found, or what the reader must do.
-2. **Move depth into `<details>`.** Evidence, logs, alternatives considered, step-by-step detail, and full tables go there, under a `<summary>` that names what is inside. Moving depth keeps it one click away, so prefer moving to deleting. GitHub renders Markdown inside `<details>` only with a blank line after the `<summary>` line and before `</details>`:
+2. **Move depth into `<details>`.** Evidence, logs, alternatives considered, step-by-step detail, and full tables go there, under a `<summary>` that names what is inside. Moving depth keeps it one click away. GitHub renders Markdown inside `<details>` only with a blank line after the `<summary>` line and before `</details>`:
 
    ```markdown
    <details>
@@ -54,8 +54,8 @@ Make these passes in order, and re-measure after each one. Always make the first
    </details>
    ```
 
-3. **Cut what changes nothing the reader does next.** This includes restated context the reader already has, narration of how you worked, hedges, and a closing summary of what came before it.
-4. **Tighten each sentence** under the global rules: one idea, active voice, present tense.
+3. **Cut words that carry no fact.** This means a restatement of a fact the draft keeps elsewhere, narration of how you worked, filler softeners such as "basically" or "really", and a closing summary of what came before it. A word that states uncertainty, such as "likely", is a qualifier, and a caveat names a condition, so both carry a fact. Each stays with the claim it qualifies, visible or in `<details>` together. A fact you would cut goes into `<details>` instead, even a small one such as a number, a link, or a caveat. Moving it costs no visible words. Only the person who wrote the draft knows which fact a reader will need.
+4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole, unless it carries one of the four things below that stay visible. Move one such sentence at a time, and stop once the draft fits.
 
 Four things stay visible whatever the count, because a reader who never opens `<details>` still needs them:
 
@@ -68,6 +68,8 @@ When the draft cannot fit its budget without hiding one of those four, stop edit
 
 ## 3. Report
 
-Write the edited draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
+Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Restore a changed fact to its original claim. Put a missing fact back where it was when the draft has room, and otherwise into `<details>`, unless it is one of the four things that stay visible. Then re-measure, and when the draft is over budget again, return to the Edit passes.
 
-The edit is done when two things hold. The draft fits its budget, or the user has approved the overage. And the count you report comes from the last run of `measure.py`.
+Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
+
+The edit is done when three things hold. The draft fits its budget, or the user has approved the overage. Every fact in the original is still in the draft and says what it said before. And the count you report comes from the last run of `measure.py`.

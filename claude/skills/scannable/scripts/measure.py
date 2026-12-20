@@ -7,9 +7,10 @@ Prints one `key: value` line each for the visible word count, the estimated
 reading time, and the pictures, tables, and code blocks the reader sees. A
 budget is set in visible words, so `words` is the number an edit aims at.
 
-Text inside <details> stays hidden until the reader opens it, so nothing
-inside counts except the <summary> line of a top-level block. A picture,
-table, or code block inside it adds no reading time.
+Text inside a collapsed <details> stays hidden until the reader opens it, so
+nothing inside counts except its <summary> line, and a picture, table, or code
+block inside adds no reading time. A <details open> block is shown to every
+reader, so its body counts.
 """
 
 import re
@@ -25,13 +26,19 @@ SECONDS_PER_CODE_BLOCK = 10
 # A word is a whitespace-separated token with a letter or a digit in it, so
 # an em dash, a bullet marker, or a table pipe is not one.
 HAS_WORD_CHAR = re.compile(r"\w")
+# A list marker and a task checkbox hold digits or letters but are not words.
+LIST_MARKER = re.compile(r"^[ \t>]*(?:\d{1,9}[.)]|[-*+])[ \t]+(?:\[[ xX]\][ \t]+)?", re.MULTILINE)
+# A backslash-escaped `<` renders as itself, so it starts no tag.
+ESCAPED_LT = re.compile(r"\\<")
 IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 # An HTML tag renders as nothing, or as a picture, so its attributes are not
 # words. Text between tags, such as a <summary> line, stays.
 TAG = re.compile(r"</?[A-Za-z][^>]*>")
-COMMENT = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
+# A line that starts an HTML comment block. The block runs to the line that
+# holds `-->`, and no fence opens inside it.
+COMMENT_BLOCK = re.compile(r" {0,3}<!--")
 # A fence opens with three or more backticks or tildes, indented at most three
 # spaces, and closes with a run of the same character at least as long. Only
 # fenced code counts as code: GitHub posts rarely indent code four spaces, and
@@ -44,12 +51,14 @@ CODE_MARK = "\x00"
 # The row under a table's header, such as `| --- | :---: |`. The row needs a
 # pipe, because a bare `---` is a thematic break.
 TABLE_DELIMITER = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
-# A code span, closed by a backtick run of the same length. It cannot cross a
-# blank line, because a paragraph ends there.
-INLINE_CODE = re.compile(r"(`+)((?:(?!\n\s*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
+# Whichever of a code span and an HTML comment starts first wins, so the two
+# are found in one left-to-right pass.
+SPAN_OR_COMMENT = re.compile(r"`+|<!--")
+BLANK_LINE = re.compile(r"\n[ \t]*\n")
 # Inside a code span, markup renders as text. Removing these characters keeps
 # a span such as `<details>` from opening a block that hides the rest.
 MARKUP_CHAR = re.compile(r"[<>!\[\]]")
+OPEN_ATTRIBUTE = re.compile(r"\sopen(?=[\s=>/])", re.IGNORECASE)
 DETAILS_PART = re.compile(
     r"<details\b[^>]*>|</details\s*>|<summary\b[^>]*>(.*?)</summary\s*>",
     re.DOTALL | re.IGNORECASE)
@@ -59,15 +68,23 @@ def mark_fences(draft):
     """The draft with each fenced code block replaced by one CODE_MARK line.
 
     An unclosed fence runs to the end of the draft, as it renders on GitHub.
+    A backtick run with another backtick after it on the line is a code span,
+    not a fence. Lines inside an HTML comment block stay as they are, for
+    strip_comments to remove.
     """
-    lines, fence = [], None
+    lines, fence, in_comment = [], None, False
     for line in draft.splitlines():
-        if fence is None:
+        if in_comment:
+            in_comment = "-->" not in line
+            lines.append(line)
+        elif fence is None:
             opener = FENCE.match(line)
-            if opener:
+            if opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
                 fence = opener.group(1)
                 lines.append(CODE_MARK)
             else:
+                comment = COMMENT_BLOCK.match(line)
+                in_comment = bool(comment) and "-->" not in line[comment.end():]
                 lines.append(line)
         else:
             closer = FENCE_CLOSE.fullmatch(line)
@@ -77,36 +94,61 @@ def mark_fences(draft):
 
 
 def drop_details(text):
-    """The text with each top-level <details> reduced to its <summary>.
+    """The text as a reader sees it before opening any <details>.
 
-    A collapsed block shows only its summary, so a nested block, summary and
-    all, is hidden with the rest. An unclosed block hides to the end.
+    A collapsed block shows only its first summary, so a block nested in it,
+    summary and all, is hidden with the rest. An open block shows everything.
+    An unclosed collapsed block hides to the end.
     """
-    kept, depth, start, shown_summary = [], 0, 0, False
+    kept, start = [], 0
+    blocks = []  # One [is_open, summary_shown] per enclosing block, outermost first.
+
+    def shown(enclosing):
+        return all(is_open for is_open, _ in enclosing)
+
     for part in DETAILS_PART.finditer(text):
-        if depth == 0:
+        if shown(blocks):
             kept.append(text[start:part.start()])
         tag = part.group(0).lower()
         if tag.startswith("<details"):
-            if depth == 0:
-                shown_summary = False
-            depth += 1
+            blocks.append([bool(OPEN_ATTRIBUTE.search(part.group(0))), False])
         elif tag.startswith("</details"):
-            depth = max(depth - 1, 0)
-        elif depth == 1 and not shown_summary:
+            if blocks:
+                blocks.pop()
+        elif not blocks or (shown(blocks[:-1]) and (blocks[-1][0] or not blocks[-1][1])):
             kept.append(f" {part.group(1)} ")
-            shown_summary = True
-        elif depth == 0:
-            kept.append(part.group(1))
+            if blocks:
+                blocks[-1][1] = True
         start = part.end()
-    if depth == 0:
+    if shown(blocks):
         kept.append(text[start:])
     return "".join(kept)
 
 
-def disarm_inline_code(text):
-    return INLINE_CODE.sub(
-        lambda span: span.group(1) + MARKUP_CHAR.sub("", span.group(2)) + span.group(1), text)
+def strip_comments(text):
+    """The text with HTML comments removed and markup in code spans made text.
+
+    An unclosed comment hides to the end. A backtick run with no closing run
+    of the same length before a blank line is a literal backtick.
+    """
+    kept, pos = [], 0
+    while (start := SPAN_OR_COMMENT.search(text, pos)):
+        kept.append(text[pos:start.start()])
+        if start.group(0) == "<!--":
+            end = text.find("-->", start.end())
+            pos = len(text) if end < 0 else end + 3
+            kept.append(" ")
+            continue
+        ticks = start.group(0)
+        close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, start.end())
+        if close and not BLANK_LINE.search(text, start.end(), close.start()):
+            kept.append(ticks + MARKUP_CHAR.sub("", text[start.end():close.start()]) + ticks)
+            pos = close.end()
+        else:
+            kept.append(ticks)
+            pos = start.end()
+    kept.append(text[pos:])
+    return "".join(kept)
 
 
 def count_tables(text):
@@ -116,7 +158,7 @@ def count_tables(text):
 
 
 def measure(draft):
-    text = drop_details(COMMENT.sub(" ", disarm_inline_code(mark_fences(draft))))
+    text = drop_details(strip_comments(ESCAPED_LT.sub("", mark_fences(draft))))
     pictures = len(IMAGE.findall(text)) + len(IMG_TAG.findall(text))
     tables = count_tables(text)
     code_blocks = text.count(CODE_MARK)
@@ -124,6 +166,7 @@ def measure(draft):
     text = IMAGE.sub(" ", text)
     text = LINK.sub(r"\1", text)
     text = TAG.sub(" ", text)
+    text = LIST_MARKER.sub("", text)
     words = sum(1 for token in text.split() if HAS_WORD_CHAR.search(token))
 
     seconds = round(words * 60 / WORDS_PER_MINUTE

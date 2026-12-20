@@ -45,6 +45,14 @@ class CountsVisibleWords(unittest.TestCase):
     def test_dash_and_bullet_marker_are_not_words(self):
         self.assertEqual(words("- One step — then another.\n* Last.\n"), 5)
 
+    def test_numbered_list_markers_and_checkboxes_are_not_words(self):
+        self.assertEqual(words("1. One.\n10) Ten.\n- [x] Done.\n- [ ] Todo.\n"), 4)
+
+    def test_escaped_tags_are_text(self):
+        # `\<details\>` renders as the literal text, so it hides nothing.
+        report = measure("Wrap depth in \\<details\\> blocks.\n\nUse \\<img\\> tags for the rest.\n")
+        self.assertEqual((report["words"], report["pictures"]), ("11", "0"))
+
     def test_link_counts_its_text_not_its_url(self):
         self.assertEqual(words("See [the decision record](https://example.test/a/b) first.\n"), 5)
 
@@ -55,6 +63,16 @@ class CountsVisibleWords(unittest.TestCase):
 
     def test_html_comment_is_not_a_word(self):
         self.assertEqual(words("Ship it.\n<!-- a note the reader never sees -->\n"), 2)
+
+    def test_fence_inside_a_comment_is_part_of_the_comment(self):
+        report = measure("<!--\n```\n-->\nVisible words after the comment here.\n")
+        self.assertEqual((report["words"], report["code blocks"]), ("6", "0"))
+
+    def test_backtick_inside_a_comment_opens_no_code_span(self):
+        self.assertEqual(words("<!-- don't use ` here -->\nUse `foo` now please.\n"), 4)
+
+    def test_comment_opener_inside_inline_code_is_text(self):
+        self.assertEqual(words("Mention `<!--` in code, then more words.\n"), 6)
 
     def test_unclosed_html_comment_hides_to_the_end(self):
         self.assertEqual(words("Ship it.\n<!-- a note\n\nthat never closes\n"), 2)
@@ -70,6 +88,10 @@ class CountsVisibleWords(unittest.TestCase):
         draft = ("Before.\n\n````\n```\nnot closed\n~~~~\n```` trailing\n````\n\nAfter.\n")
         report = measure(draft)
         self.assertEqual((report["words"], report["code blocks"]), ("2", "1"))
+
+    def test_backticks_after_a_backtick_run_make_a_span_not_a_fence(self):
+        report = measure("```x``` is a span.\n\nMany more visible words follow here.\n")
+        self.assertEqual((report["words"], report["code blocks"]), ("10", "0"))
 
     def test_unclosed_fence_runs_to_the_end_as_one_block(self):
         report = measure("Before.\n\n```\ncode\n\nstill code\n")
@@ -103,6 +125,14 @@ class DetailsAreFree(unittest.TestCase):
                  "<details><summary>Inner</summary>\n\nThree four.\n\n</details>\n\n"
                  "Five six.\n\n</details>\n\nSeven.\n")
         self.assertEqual(words(draft), 2)
+
+    def test_an_open_block_is_visible(self):
+        # `<details open>` shows its body to every reader, so its words count.
+        # A collapsed block inside it still shows only its summary.
+        draft = ("Done.\n\n<details open><summary>Shown</summary>\n\n"
+                 "These words are visible to every reader.\n\n"
+                 "<details><summary>Inner</summary>\n\nhidden words\n\n</details>\n\n</details>\n")
+        self.assertEqual(words(draft), 10)
 
     def test_tags_match_in_any_case(self):
         draft = ("Done.\n\n<DETAILS><Summary>Evidence</Summary>\n\nHidden words here.\n\n</Details>\n\n"

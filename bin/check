@@ -44,9 +44,11 @@
 #   skills     — bin/check-skills over claude/skills. A skill whose
 #                frontmatter is malformed never activates and never says so,
 #                which makes it the failure most worth automating. It also
-#                runs bin/test-pr-triage. That test is Python, so it runs in
-#                the section that requires python3. A wrong pr-triage state
-#                hides a PR the user should act on.
+#                runs bin/test-pr-triage and bin/test-scannable. Those tests
+#                are Python, so they run in the section that requires
+#                python3. A wrong pr-triage state hides a PR the user should
+#                act on, and a wrong scannable count edits a draft to the
+#                wrong budget.
 #   link       — bin/test-link, which runs bin/link against a throwaway HOME.
 #                bin/link must never overwrite a real file it finds in place,
 #                and nothing else would notice if it did. Each hook
@@ -119,9 +121,9 @@ selected workflows && require actionlint 'brew install actionlint' \
   'https://github.com/rhysd/actionlint/blob/main/docs/install.md'
 selected shell && require shellcheck 'brew install shellcheck' \
   'https://github.com/koalaman/shellcheck#installing'
-# bin/check-skills and bin/test-pr-triage are Python, which is why python3 is a
-# tool this needs. Neither has third-party dependencies, so a stock interpreter
-# is the whole requirement.
+# bin/check-skills, bin/test-pr-triage, and bin/test-scannable are Python, which
+# is why python3 is a tool this needs. None has third-party dependencies, so a
+# stock interpreter is the whole requirement.
 selected skills && require python3 'brew install python' \
   'https://www.python.org/downloads/'
 # bin/test-link reads the hooks out of claude/settings.json with jq. The
@@ -228,6 +230,9 @@ check_skills() {
 
   printf '\n==> test-pr-triage: pr-triage states and warnings\n'
   ./bin/test-pr-triage || failed=1
+
+  printf '\n==> test-scannable: visible words and reading time\n'
+  ./bin/test-scannable || failed=1
   return "$failed"
 }
 

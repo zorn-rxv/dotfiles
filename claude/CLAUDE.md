@@ -75,6 +75,8 @@ Build each sentence to carry one idea, in the spirit of ASD-STE100 Simplified Te
 
 Neither being selective nor tightening sentences means cutting the reasoning — trim ambiguity and drop inert detail, but keep the clause that carries the why. This holds across prose, ADRs, PR summaries, and code comments alike.
 
+Before you post a draft that a teammate will read, run the `scannable` skill on it. It holds the word budget for each kind of post and the editing procedure that fits a draft to its budget.
+
 ## Markdown formatting
 
 Do not hard-wrap prose in Markdown you author. Write each paragraph as a single long line and let the renderer or editor soft-wrap it.

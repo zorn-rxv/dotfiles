@@ -7,9 +7,9 @@ Prints one `key: value` line each for the visible word count, the estimated
 reading time, and the pictures, tables, and code blocks the reader sees. A
 budget is set in visible words, so `words` is the number an edit aims at.
 
-Text inside <details> is not visible until the reader opens it, so none of it
-counts, and neither does a picture, table, or code block inside it. Only the
-<summary> line of a top-level <details> counts.
+Text inside <details> stays hidden until the reader opens it, so nothing
+inside counts except the <summary> line of a top-level block. A picture,
+table, or code block inside it adds no reading time.
 """
 
 import re
@@ -17,14 +17,14 @@ import sys
 
 WORDS_PER_MINUTE = 150
 # Seconds a reader spends on each element, on top of its words. They are
-# estimates, set to be tuned against real posts rather than measured.
+# guesses, to tune against real posts.
 SECONDS_PER_PICTURE = 12
 SECONDS_PER_TABLE = 10
 SECONDS_PER_CODE_BLOCK = 10
 
 # A word is a whitespace-separated token with a letter or a digit in it, so
 # an em dash, a bullet marker, or a table pipe is not one.
-WORD = re.compile(r"\w")
+HAS_WORD_CHAR = re.compile(r"\w")
 IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
@@ -33,16 +33,23 @@ LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 TAG = re.compile(r"</?[A-Za-z][^>]*>")
 COMMENT = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
 # A fence opens with three or more backticks or tildes, indented at most three
-# spaces, and closes with a run of the same character at least as long.
+# spaces, and closes with a run of the same character at least as long. Only
+# fenced code counts as code: GitHub posts rarely indent code four spaces, and
+# an indented list paragraph would look the same.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,})\s*")
-# A fenced block becomes this line, so the block can be counted after the
-# <details> it may sit in is gone. It holds no word character, so it is never
-# counted as a word.
+# Each fenced block becomes this line. The block is counted only after
+# drop_details runs, so a block inside <details> adds nothing.
 CODE_MARK = "\x00"
 # The row under a table's header, such as `| --- | :---: |`. The row needs a
 # pipe, because a bare `---` is a thematic break.
 TABLE_DELIMITER = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
+# A code span, closed by a backtick run of the same length. It cannot cross a
+# blank line, because a paragraph ends there.
+INLINE_CODE = re.compile(r"(`+)((?:(?!\n\s*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
+# Inside a code span, markup renders as text. Removing these characters keeps
+# a span such as `<details>` from opening a block that hides the rest.
+MARKUP_CHAR = re.compile(r"[<>!\[\]]")
 DETAILS_PART = re.compile(
     r"<details\b[^>]*>|</details\s*>|<summary\b[^>]*>(.*?)</summary\s*>",
     re.DOTALL | re.IGNORECASE)
@@ -51,7 +58,7 @@ DETAILS_PART = re.compile(
 def mark_fences(draft):
     """The draft with each fenced code block replaced by one CODE_MARK line.
 
-    A fence left open runs to the end of the draft, as it renders on GitHub.
+    An unclosed fence runs to the end of the draft, as it renders on GitHub.
     """
     lines, fence = [], None
     for line in draft.splitlines():
@@ -73,7 +80,7 @@ def drop_details(text):
     """The text with each top-level <details> reduced to its <summary>.
 
     A collapsed block shows only its summary, so a nested block, summary and
-    all, is hidden with the rest. A block left open hides to the end.
+    all, is hidden with the rest. An unclosed block hides to the end.
     """
     kept, depth, start, shown_summary = [], 0, 0, False
     for part in DETAILS_PART.finditer(text):
@@ -97,6 +104,11 @@ def drop_details(text):
     return "".join(kept)
 
 
+def disarm_inline_code(text):
+    return INLINE_CODE.sub(
+        lambda span: span.group(1) + MARKUP_CHAR.sub("", span.group(2)) + span.group(1), text)
+
+
 def count_tables(text):
     lines = text.splitlines()
     return sum(1 for above, line in zip(lines, lines[1:])
@@ -104,7 +116,7 @@ def count_tables(text):
 
 
 def measure(draft):
-    text = drop_details(COMMENT.sub(" ", mark_fences(draft)))
+    text = drop_details(COMMENT.sub(" ", disarm_inline_code(mark_fences(draft))))
     pictures = len(IMAGE.findall(text)) + len(IMG_TAG.findall(text))
     tables = count_tables(text)
     code_blocks = text.count(CODE_MARK)
@@ -112,7 +124,7 @@ def measure(draft):
     text = IMAGE.sub(" ", text)
     text = LINK.sub(r"\1", text)
     text = TAG.sub(" ", text)
-    words = sum(1 for token in text.split() if WORD.search(token))
+    words = sum(1 for token in text.split() if HAS_WORD_CHAR.search(token))
 
     seconds = round(words * 60 / WORDS_PER_MINUTE
                     + pictures * SECONDS_PER_PICTURE

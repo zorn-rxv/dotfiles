@@ -47,8 +47,8 @@
 #                runs bin/test-pr-triage and bin/test-scannable. Those tests
 #                are Python, so they run in the section that requires
 #                python3. A wrong pr-triage state hides a PR the user should
-#                act on, and a wrong scannable count edits a draft to the
-#                wrong budget.
+#                act on. A wrong scannable count cuts a draft to the wrong
+#                length.
 #   link       — bin/test-link, which runs bin/link against a throwaway HOME.
 #                bin/link must never overwrite a real file it finds in place,
 #                and nothing else would notice if it did. Each hook

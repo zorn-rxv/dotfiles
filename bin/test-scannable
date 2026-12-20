@@ -3,8 +3,8 @@
 
 The skill edits a draft until its visible word count fits a budget, so the
 count is the number every edit aims at. A count that includes the text inside
-<details> would push the skill to delete depth that the budget meant to keep,
-and a count that skips visible words would let an over-budget post through.
+<details> pushes the skill to delete depth it should keep. A count that skips
+visible words lets an over-budget post through.
 
 Each case runs the script as a subprocess, the way the skill runs it, and
 reads its `key: value` lines.
@@ -42,6 +42,9 @@ class CountsVisibleWords(unittest.TestCase):
     def test_plain_prose(self):
         self.assertEqual(words("The fix moves the check before the write.\n"), 8)
 
+    def test_dash_and_bullet_marker_are_not_words(self):
+        self.assertEqual(words("- One step — then another.\n* Last.\n"), 5)
+
     def test_link_counts_its_text_not_its_url(self):
         self.assertEqual(words("See [the decision record](https://example.test/a/b) first.\n"), 5)
 
@@ -53,13 +56,33 @@ class CountsVisibleWords(unittest.TestCase):
     def test_html_comment_is_not_a_word(self):
         self.assertEqual(words("Ship it.\n<!-- a note the reader never sees -->\n"), 2)
 
+    def test_unclosed_html_comment_hides_to_the_end(self):
+        self.assertEqual(words("Ship it.\n<!-- a note\n\nthat never closes\n"), 2)
+
     def test_fenced_code_is_not_a_word(self):
         # Code is not read at prose speed, so it costs a fixed time instead.
         draft = "Run this:\n\n```bash\ngit checkout main && git pull --ff-only\n```\n\n~~~\nmore code here\n~~~\n"
         self.assertEqual(words(draft), 2)
 
+    def test_fence_closes_only_on_a_matching_run(self):
+        # A shorter run, the other character, or trailing text leaves the
+        # block open, so the lines inside it stay code.
+        draft = ("Before.\n\n````\n```\nnot closed\n~~~~\n```` trailing\n````\n\nAfter.\n")
+        report = measure(draft)
+        self.assertEqual((report["words"], report["code blocks"]), ("2", "1"))
+
+    def test_unclosed_fence_runs_to_the_end_as_one_block(self):
+        report = measure("Before.\n\n```\ncode\n\nstill code\n")
+        self.assertEqual((report["words"], report["code blocks"]), ("1", "1"))
+
     def test_inline_code_is_a_word(self):
         self.assertEqual(words("Call `measure.py` on the draft.\n"), 5)
+
+    def test_markup_inside_inline_code_is_text(self):
+        # Inline code renders its markup as text, so `<details>` opens no block.
+        draft = "Wrap depth in `<details>` or ``<!-- x -->``, and use `![alt](a.png)` for a shot.\n\nThe rest counts.\n"
+        report = measure(draft)
+        self.assertEqual((report["words"], report["pictures"]), ("15", "0"))
 
     def test_table_cells_are_words(self):
         # A table is visible, so moving prose into one does not dodge a budget.
@@ -79,6 +102,16 @@ class DetailsAreFree(unittest.TestCase):
         draft = ("<details><summary>Outer</summary>\n\nOne two.\n\n"
                  "<details><summary>Inner</summary>\n\nThree four.\n\n</details>\n\n"
                  "Five six.\n\n</details>\n\nSeven.\n")
+        self.assertEqual(words(draft), 2)
+
+    def test_tags_match_in_any_case(self):
+        draft = ("Done.\n\n<DETAILS><Summary>Evidence</Summary>\n\nHidden words here.\n\n</Details>\n\n"
+                 '<IMG SRC="a.png">\n')
+        report = measure(draft)
+        self.assertEqual((report["words"], report["pictures"]), ("2", "1"))
+
+    def test_unclosed_details_hides_to_the_end(self):
+        draft = "Done.\n\n<details><summary>Evidence</summary>\n\nHidden words.\n\nMore hidden.\n"
         self.assertEqual(words(draft), 2)
 
     def test_details_tag_inside_code_is_code(self):
@@ -114,6 +147,9 @@ class EstimatesReadingTime(unittest.TestCase):
 
     def test_a_pipe_in_prose_is_not_a_table(self):
         self.assertEqual(measure("Pipe it: `a | b`.\n")["tables"], "0")
+
+    def test_a_pipe_line_above_a_thematic_break_is_not_a_table(self):
+        self.assertEqual(measure("Either a | b.\n---\n")["tables"], "0")
 
     def test_a_code_block_costs_ten_seconds(self):
         report = measure("```\none\n```\n\n~~~\ntwo\n~~~\n")

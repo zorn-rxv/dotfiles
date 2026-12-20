@@ -28,8 +28,9 @@ SECONDS_PER_CODE_BLOCK = 10
 HAS_WORD_CHAR = re.compile(r"\w")
 # A list marker and a task checkbox hold digits or letters but are not words.
 LIST_MARKER = re.compile(r"^[ \t>]*(?:\d{1,9}[.)]|[-*+])[ \t]+(?:\[[ xX]\][ \t]+)?", re.MULTILINE)
-# A backslash-escaped `<` renders as itself, so it starts no tag.
-ESCAPED_LT = re.compile(r"\\<")
+# A `<` after an odd run of backslashes is escaped and renders as itself, so
+# it starts no tag. An even run is literal backslashes before a real tag.
+ESCAPED_LT = re.compile(r"(?<!\\)((?:\\\\)*)\\<")
 IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
@@ -52,8 +53,9 @@ CODE_MARK = "\x00"
 # pipe, because a bare `---` is a thematic break.
 TABLE_DELIMITER = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
 # Whichever of a code span and an HTML comment starts first wins, so the two
-# are found in one left-to-right pass. A backslash-escaped backtick is text.
-SPAN_OR_COMMENT = re.compile(r"(?<!\\)`+|<!--")
+# are found in one left-to-right pass.
+SPAN_OR_COMMENT = re.compile(r"`+|<!--")
+TRAILING_BACKSLASHES = re.compile(r"\\*\Z")
 BLANK_LINE = re.compile(r"\n[ \t]*\n")
 # Inside a code span, markup renders as text. Removing these characters keeps
 # a span such as `<details>` from opening a block that hides the rest.
@@ -140,6 +142,12 @@ def strip_comments(text):
             kept.append(" ")
             continue
         ticks = start.group(0)
+        # After an odd run of backslashes the first backtick is escaped text,
+        # and the rest of the run may still open a span.
+        if len(TRAILING_BACKSLASHES.search(text, 0, start.start()).group(0)) % 2:
+            kept.append("`")
+            pos = start.start() + 1
+            continue
         close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, start.end())
         if close and not BLANK_LINE.search(text, start.end(), close.start()):
             kept.append(ticks + MARKUP_CHAR.sub("", text[start.end():close.start()]) + ticks)
@@ -158,7 +166,7 @@ def count_tables(text):
 
 
 def measure(draft):
-    text = drop_details(strip_comments(ESCAPED_LT.sub("", mark_fences(draft))))
+    text = drop_details(strip_comments(ESCAPED_LT.sub(r"\1", mark_fences(draft))))
     pictures = len(IMAGE.findall(text)) + len(IMG_TAG.findall(text))
     tables = count_tables(text)
     code_blocks = text.count(CODE_MARK)

@@ -75,6 +75,11 @@ class CountsVisibleWords(unittest.TestCase):
         draft = "Use \\` sparingly and wrap `<details>` here.\n\nMany more visible words follow after this line.\n"
         self.assertEqual(words(draft), 14)
 
+    def test_escaped_backslash_leaves_the_backtick_a_code_span(self):
+        # `\\` is a literal backslash, so the backtick after it opens a span.
+        draft = "Path C:\\\\`<details>` here.\n\nMany more visible words follow after this line.\n"
+        self.assertEqual(words(draft), 11)
+
     def test_comment_opener_inside_inline_code_is_text(self):
         self.assertEqual(words("Mention `<!--` in code, then more words.\n"), 6)
 

@@ -43,7 +43,7 @@ The script decides what is visible, so take the count from its `words` line and 
 Make these passes in order, and re-measure after each one. Always make the first pass, because a draft within its budget can still bury its lead. After it, stop at the first pass that brings the draft within its budget.
 
 1. **Lead with the outcome.** The first sentence says what happened, what you found, or what the reader must do.
-2. **Move depth into `<details>`.** Evidence, logs, alternatives considered, step-by-step detail, and full tables go there, under a `<summary>` that names what is inside. Moving depth keeps it one click away, so prefer moving to deleting. GitHub renders Markdown inside `<details>` only with a blank line after the `<summary>` line and before `</details>`:
+2. **Move depth into `<details>`.** Evidence, logs, alternatives considered, step-by-step detail, and full tables go there, under a `<summary>` that names what is inside. Moving depth keeps it one click away. GitHub renders Markdown inside `<details>` only with a blank line after the `<summary>` line and before `</details>`:
 
    ```markdown
    <details>
@@ -54,7 +54,7 @@ Make these passes in order, and re-measure after each one. Always make the first
    </details>
    ```
 
-3. **Cut words that carry no fact.** This means restated context the reader already has, narration of how you worked, hedges, and a closing summary of what came before it. A fact goes into `<details>`, never out of the draft, even a small one such as a number, a seed, a link, or a caveat. Moving it costs no visible words, and only the author knows which fact a reader will need.
+3. **Cut words that carry no fact.** This means restated context the reader already has, narration of how you worked, hedges, and a closing summary of what came before it. A fact goes into `<details>`, or for an Asana card into the sections below Problem and Solution, never out of the draft, even a small one such as a number, a seed, a link, or a caveat. Moving it costs no visible words, and only the author knows which fact a reader will need.
 4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole.
 
 Four things stay visible whatever the count, because a reader who never opens `<details>` still needs them:

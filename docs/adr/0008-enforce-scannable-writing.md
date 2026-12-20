@@ -5,11 +5,11 @@ Posts that teammates read get cut to a word budget by an editing pass, the `scan
 ## Decision Made
 
 - Budgets count visible words only. Text inside `<details>` is free, so depth stays one click away instead of being cut.
-- A post may go over budget. The reason goes to a local log, not into the post, because a note about length tells the reader nothing.
+- A post may go over budget only with my approval. The hook pauses for it rather than accepting an override from the model, because a model that can excuse itself is the guidance that already failed. The reason goes to a local log, not into the post, because a note about length tells the reader nothing.
 - The hook is the backstop. Discussion posts and review summaries come from ad hoc sessions that no skill writes, so a skill handoff never reaches them.
 
 ## Consequences & Tradeoffs
 
-We rejected tightening each skill's own guidance. It would be another copy of rules that already failed, and it would still miss posts that no skill writes. We also rejected a hard block with no override. Some posts, such as an incident write-up, earn their length, and a block they cannot pass teaches the model to work around the hook.
+We rejected tightening each skill's own guidance. It would be another copy of rules that already failed, and it would still miss posts that no skill writes. We also rejected a hard block with no override, because some posts, such as an incident write-up, earn their length. And we rejected an override the model grants itself, because it would override whenever a draft felt important, the same habit that produced the long posts.
 
 The hook reads `gh` commands, so a post made another way, such as through a browser, goes unchecked. The epic is #116.

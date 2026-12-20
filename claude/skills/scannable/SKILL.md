@@ -26,11 +26,11 @@ Budgets count visible words only. Text inside `<details>` is free, except the `<
 | Discussion post | 250 |
 | Asana card, Problem and Solution | 120 |
 
-When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, and a full spec have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. Measure those two sections alone.
+When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, and a full spec have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. For a card, read each `<details>` in this skill as those sections. Measure Problem and Solution alone.
 
 ## 1. Measure
 
-Save the draft as a Markdown file, and keep a copy of it as it arrived, for the fact check in step 3. Then measure the draft:
+Save the draft as a Markdown file. Keep a copy of it as it arrived, the original, for the fact check before you report. Then measure the draft:
 
 ```
 python3 ~/.claude/skills/scannable/scripts/measure.py <draft.md>
@@ -54,8 +54,8 @@ Make these passes in order, and re-measure after each one. Always make the first
    </details>
    ```
 
-3. **Cut words that carry no fact.** This means restated context the reader already has, narration of how you worked, hedges, and a closing summary of what came before it. A fact goes into `<details>`, or for an Asana card into the sections below Problem and Solution, never out of the draft, even a small one such as a number, a seed, a link, or a caveat. Moving it costs no visible words, and only the author knows which fact a reader will need.
-4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole.
+3. **Cut words that carry no fact.** This means a restatement of a fact the draft keeps elsewhere, narration of how you worked, hedges, and a closing summary of what came before it. A hedge only softens a claim. A caveat names a condition, so it is a fact. A fact you would cut goes into `<details>` instead, even a small one such as a number, a link, or a caveat. Moving it costs no visible words. Only the person who wrote the draft knows which fact a reader will need.
+4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole, unless it carries one of the four things below that stay visible.
 
 Four things stay visible whatever the count, because a reader who never opens `<details>` still needs them:
 
@@ -68,8 +68,8 @@ When the draft cannot fit its budget without hiding one of those four, stop edit
 
 ## 3. Report
 
-Write the edited draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
+Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Put a missing fact back into `<details>`, or into the visible text when it is one of the four things that stay visible. Then re-measure.
 
-Before you report, read the original draft against the edit, one sentence at a time. Each fact in the original must still be in the edit, visible or inside `<details>`, and say what it said before. Put back any fact that is missing, and re-measure.
+Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
 
-The edit is done when three things hold. The draft fits its budget, or the user has approved the overage. Every fact in the original is still in the draft. And the count you report comes from the last run of `measure.py`.
+The edit is done when three things hold. The draft fits its budget, or the user has approved the overage. Every fact in the original is still in the draft and says what it said before. And the count you report comes from the last run of `measure.py`.

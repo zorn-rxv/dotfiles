@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Run scannable's measure.py on small drafts and check what it reports.
+
+The skill edits a draft until its visible word count fits a budget, so the
+count is the number every edit aims at. A count that includes the text inside
+<details> pushes the skill to delete depth it should keep. A count that skips
+visible words lets an over-budget post through.
+
+Each case runs the script as a subprocess, the way the skill runs it, and
+reads its `key: value` lines.
+"""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = REPO_ROOT / "claude/skills/scannable/scripts/measure.py"
+
+
+def measure(draft):
+    """The script's report on a draft passed on stdin, as a dict of strings."""
+    result = subprocess.run([sys.executable, str(SCRIPT)], input=draft,
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise AssertionError(f"measure.py failed:\n{result.stderr}")
+    report = {}
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(": ")
+        report[key] = value
+    return report
+
+
+def words(draft):
+    return int(measure(draft)["words"])
+
+
+class CountsVisibleWords(unittest.TestCase):
+
+    def test_plain_prose(self):
+        self.assertEqual(words("The fix moves the check before the write.\n"), 8)
+
+    def test_dash_and_bullet_marker_are_not_words(self):
+        self.assertEqual(words("- One step — then another.\n* Last.\n"), 5)
+
+    def test_numbered_list_markers_and_checkboxes_are_not_words(self):
+        self.assertEqual(words("1. One.\n10) Ten.\n- [x] Done.\n- [ ] Todo.\n"), 4)
+
+    def test_escaped_tags_are_text(self):
+        # `\<details\>` renders as the literal text, so it hides nothing.
+        report = measure("Wrap depth in \\<details\\> blocks.\n\nUse \\<img\\> tags for the rest.\n")
+        self.assertEqual((report["words"], report["pictures"]), ("11", "0"))
+
+    def test_link_counts_its_text_not_its_url(self):
+        self.assertEqual(words("See [the decision record](https://example.test/a/b) first.\n"), 5)
+
+    def test_image_alt_text_is_not_a_word(self):
+        # The reader sees the picture, not its alt text.
+        self.assertEqual(words("**After**\n\n![Settings panel, after](/tmp/after.png)\n"), 1)
+        self.assertEqual(words('Before <img alt="the old panel" src="a.png" width="400"> after\n'), 2)
+
+    def test_html_comment_is_not_a_word(self):
+        self.assertEqual(words("Ship it.\n<!-- a note the reader never sees -->\n"), 2)
+
+    def test_fence_inside_a_comment_is_part_of_the_comment(self):
+        report = measure("<!--\n```\n-->\nVisible words after the comment here.\n")
+        self.assertEqual((report["words"], report["code blocks"]), ("6", "0"))
+
+    def test_backtick_inside_a_comment_opens_no_code_span(self):
+        self.assertEqual(words("<!-- don't use ` here -->\nUse `foo` now please.\n"), 4)
+
+    def test_escaped_backtick_opens_no_code_span(self):
+        draft = "Use \\` sparingly and wrap `<details>` here.\n\nMany more visible words follow after this line.\n"
+        self.assertEqual(words(draft), 14)
+
+    def test_escaped_backslash_leaves_the_backtick_a_code_span(self):
+        # `\\` is a literal backslash, so the backtick after it opens a span.
+        draft = "Path C:\\\\`<details>` here.\n\nMany more visible words follow after this line.\n"
+        self.assertEqual(words(draft), 11)
+
+    def test_comment_opener_inside_inline_code_is_text(self):
+        self.assertEqual(words("Mention `<!--` in code, then more words.\n"), 6)
+
+    def test_unclosed_html_comment_hides_to_the_end(self):
+        self.assertEqual(words("Ship it.\n<!-- a note\n\nthat never closes\n"), 2)
+
+    def test_fenced_code_is_not_a_word(self):
+        # Code is not read at prose speed, so it costs a fixed time instead.
+        draft = "Run this:\n\n```bash\ngit checkout main && git pull --ff-only\n```\n\n~~~\nmore code here\n~~~\n"
+        self.assertEqual(words(draft), 2)
+
+    def test_fence_closes_only_on_a_matching_run(self):
+        # A shorter run, the other character, or trailing text leaves the
+        # block open, so the lines inside it stay code.
+        draft = ("Before.\n\n````\n```\nnot closed\n~~~~\n```` trailing\n````\n\nAfter.\n")
+        report = measure(draft)
+        self.assertEqual((report["words"], report["code blocks"]), ("2", "1"))
+
+    def test_backticks_after_a_backtick_run_make_a_span_not_a_fence(self):
+        report = measure("```x``` is a span.\n\nMany more visible words follow here.\n")
+        self.assertEqual((report["words"], report["code blocks"]), ("10", "0"))
+
+    def test_unclosed_fence_runs_to_the_end_as_one_block(self):
+        report = measure("Before.\n\n```\ncode\n\nstill code\n")
+        self.assertEqual((report["words"], report["code blocks"]), ("1", "1"))
+
+    def test_inline_code_is_a_word(self):
+        self.assertEqual(words("Call `measure.py` on the draft.\n"), 5)
+
+    def test_markup_inside_inline_code_is_text(self):
+        # Inline code renders its markup as text, so `<details>` opens no block.
+        draft = "Wrap depth in `<details>` or ``<!-- x -->``, and use `![alt](a.png)` for a shot.\n\nThe rest counts.\n"
+        report = measure(draft)
+        self.assertEqual((report["words"], report["pictures"]), ("15", "0"))
+
+    def test_table_cells_are_words(self):
+        # A table is visible, so moving prose into one does not dodge a budget.
+        draft = "| Kind | Budget |\n| --- | --- |\n| PR body | 150 |\n"
+        self.assertEqual(words(draft), 5)
+
+
+class DetailsAreFree(unittest.TestCase):
+    """ADR 0008: depth inside <details> stays one click away, at no cost."""
+
+    def test_only_the_summary_counts(self):
+        draft = ("Lead with the outcome.\n\n<details>\n<summary>Why the order matters</summary>\n\n"
+                 "The reviewer reads the first line and decides how hard to look.\n\n</details>\n")
+        self.assertEqual(words(draft), 8)
+
+    def test_nested_details_stay_free(self):
+        draft = ("<details><summary>Outer</summary>\n\nOne two.\n\n"
+                 "<details><summary>Inner</summary>\n\nThree four.\n\n</details>\n\n"
+                 "Five six.\n\n</details>\n\nSeven.\n")
+        self.assertEqual(words(draft), 2)
+
+    def test_an_open_block_is_visible(self):
+        # `<details open>` shows its body to every reader, so its words count.
+        # A collapsed block inside it still shows only its summary.
+        draft = ("Done.\n\n<details open><summary>Shown</summary>\n\n"
+                 "These words are visible to every reader.\n\n"
+                 "<details><summary>Inner</summary>\n\nhidden words\n\n</details>\n\n</details>\n")
+        self.assertEqual(words(draft), 10)
+
+    def test_tags_match_in_any_case(self):
+        draft = ("Done.\n\n<DETAILS><Summary>Evidence</Summary>\n\nHidden words here.\n\n</Details>\n\n"
+                 '<IMG SRC="a.png">\n')
+        report = measure(draft)
+        self.assertEqual((report["words"], report["pictures"]), ("2", "1"))
+
+    def test_unclosed_details_hides_to_the_end(self):
+        draft = "Done.\n\n<details><summary>Evidence</summary>\n\nHidden words.\n\nMore hidden.\n"
+        self.assertEqual(words(draft), 2)
+
+    def test_details_tag_inside_code_is_code(self):
+        draft = "Wrap it:\n\n```html\n<details>\n```\n\nThen post.\n"
+        self.assertEqual(words(draft), 4)
+
+    def test_pictures_tables_and_code_inside_details_cost_nothing(self):
+        draft = ("Done.\n\n<details><summary>Evidence</summary>\n\n![shot](/tmp/a.png)\n\n"
+                 "| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```\nlog\n```\n\n</details>\n")
+        report = measure(draft)
+        self.assertEqual((report["pictures"], report["tables"], report["code blocks"]), ("0", "0", "0"))
+        self.assertEqual(report["reading"], "1s")
+
+
+class EstimatesReadingTime(unittest.TestCase):
+    """150 words a minute, plus a fixed cost for each picture, table, and code block."""
+
+    def test_150_words_take_a_minute(self):
+        self.assertEqual(measure("word " * 150)["reading"], "1m 0s")
+
+    def test_short_prose_reads_in_seconds(self):
+        self.assertEqual(measure("word " * 50)["reading"], "20s")
+
+    def test_a_picture_costs_twelve_seconds(self):
+        report = measure("![Settings panel](/tmp/after.png)\n\n<img src=\"b.png\">\n")
+        self.assertEqual(report["pictures"], "2")
+        self.assertEqual(report["reading"], "24s")
+
+    def test_a_table_costs_ten_seconds_plus_its_words(self):
+        report = measure("| Kind | Budget |\n|:---|---:|\n| PR body | 150 |\n\nAfter the table.\n")
+        self.assertEqual(report["tables"], "1")
+        self.assertEqual(report["reading"], "13s")
+
+    def test_a_pipe_in_prose_is_not_a_table(self):
+        self.assertEqual(measure("Pipe it: `a | b`.\n")["tables"], "0")
+
+    def test_a_pipe_line_above_a_thematic_break_is_not_a_table(self):
+        self.assertEqual(measure("Either a | b.\n---\n")["tables"], "0")
+
+    def test_a_code_block_costs_ten_seconds(self):
+        report = measure("```\none\n```\n\n~~~\ntwo\n~~~\n")
+        self.assertEqual(report["code blocks"], "2")
+        self.assertEqual(report["reading"], "20s")
+
+
+class ReadsADraftFile(unittest.TestCase):
+
+    def test_path_argument_is_read_instead_of_stdin(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as draft:
+            draft.write("Three words here.\n")
+        try:
+            result = subprocess.run([sys.executable, str(SCRIPT), draft.name], input="ignored stdin",
+                                    capture_output=True, text=True, check=True)
+        finally:
+            Path(draft.name).unlink()
+        self.assertIn("words: 3\n", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

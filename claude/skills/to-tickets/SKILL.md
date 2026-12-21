@@ -90,6 +90,8 @@ GitHub shows a sub-issue's parent and an issue's blockers on the issue itself, s
 
 Read the edges back with `gh issue view <n> --json parent,blockedBy` on each new ticket, and confirm its parent and every blocker before moving on. When the plan blocks a ticket but GitHub records no dependency, the ticket looks wired and is not.
 
+When the source is an Asana card, add each new issue to the card's Progress list, so the card shows how it is delivered. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item per issue that links it, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body. Change nothing else on the card. Show the user these lines with the bodies in step 5, before you publish.
+
 Give the user each new issue's number and URL.
 
 Work the **frontier**: any ticket whose blockers are all complete. For a purely linear chain that means top to bottom.

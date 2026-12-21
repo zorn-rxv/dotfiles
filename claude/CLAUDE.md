@@ -41,7 +41,7 @@ When a repo is not listed, ask me which board to use.
 
 Never create an Asana card. Only people create them, because a new card starts other workflows on a board the client reads. A bogus card also confuses the team. When work needs a card that does not exist yet, tell me. zorn-rxv/dotfiles ADR 0009 records the decision.
 
-You may update an existing card. Write its body in `html_notes`, so its headings and lists render. Leave its custom fields, such as Priority and Status, as they are unless I ask. Leave its section and assignee as they are too, unless I ask. The board is shared, and those fields are how the team reads where work stands.
+You may update an existing card. Write its body in `html_notes`, so its headings and lists render. Leave its custom fields, such as Priority and Status, as they are unless I ask. Leave its completion status, section, and assignee as they are too, unless I ask. The board is shared, and those fields are how the team reads where work stands.
 
 ## QuestLog
 

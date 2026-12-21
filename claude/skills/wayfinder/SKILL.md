@@ -25,6 +25,8 @@ The map and its decision issues are QuestLog issues, so the global QuestLog rule
 
 All of an effort's issues go in the repo folder of the repo you are working in, `~/QuestLog/<repo>/`. Name each file after its title in kebab case. File each issue with `elixir ~/QuestLog/ql.exs new`, which takes the next free ID under a lock, then write its body.
 
+When you post a map, an issue, or findings to GitHub instead, open the body with the line `<!-- wayfinder -->`. Agents read those posts while working the map, so the budget hook skips their length. It still stops a post with broken `<details>` markup, or one whose body it cannot read, so name each body file by a literal path.
+
 After each pass of changes — charting, or resolving one issue — run `elixir ~/QuestLog/build.exs`, fix any warning it prints about the issues you touched, then commit and push with `ql.exs sync`, as the global QuestLog rule says.
 
 ## Refer by name

@@ -129,6 +129,94 @@ class AsksWhenTheModelGivesAReason(HookCase):
         self.assertEqual(self.decision(f'gh pr create --body "{words(151)}"  # overage:'), "deny")
 
 
+class DeniesBrokenDetailsMarkup(HookCase):
+    """An unclosed <details> hides every line after it, so the post would
+    pass its budget while hiding most of itself. Broken markup has no fair
+    case, so an `# overage:` line does not turn the deny into an ask."""
+
+    def test_an_unclosed_block_is_denied(self):
+        body = f"{words(10)}\n\n<details>\n<summary>More</summary>\n\n{words(500)}\n"
+        path = self.write("body.md", body)
+        output = self.run_hook(f"gh pr comment 1 --body-file {path.name}")
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn("<details> never closed", output["permissionDecisionReason"])
+
+    def test_a_stray_closer_is_denied(self):
+        path = self.write("body.md", f"{words(10)}\n\n</details>\n")
+        output = self.run_hook(f"gh pr comment 1 --body-file {path.name}")
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn("</details> with no <details> to close", output["permissionDecisionReason"])
+
+    def test_an_overage_line_does_not_override_it(self):
+        path = self.write("body.md", f"{words(10)}\n\n</details>\n")
+        command = f"gh pr comment 1 --body-file {path.name}\n# overage: a long timeline"
+        self.assertEqual(self.decision(command), "deny")
+        self.assertEqual(self.log_lines(), [])
+
+    def test_sound_markup_passes(self):
+        body = f"{words(10)}\n\n<details>\n<summary>More</summary>\n\n{words(500)}\n\n</details>\n"
+        path = self.write("body.md", body)
+        self.assertIsNone(self.run_hook(f"gh pr comment 1 --body-file {path.name}"))
+
+
+class DeniesABodyItCannotRead(HookCase):
+    """A body the hook cannot read could be any length, so it fails closed:
+    a silent pass would put an unchecked post on GitHub."""
+
+    def test_a_body_file_named_through_a_variable_is_denied(self):
+        output = self.run_hook('gh issue create --title t --body-file "$D/a.md"')
+        self.assertEqual(output["permissionDecision"], "deny")
+        reason = output["permissionDecisionReason"]
+        self.assertIn("cannot read", reason)
+        self.assertIn("Issue body", reason)
+        self.assertIn("literal path", reason)
+        self.assertIn("# overage:", reason)
+
+    def test_a_body_file_in_a_loop_is_denied(self):
+        # The shape that posted nine issue bodies unchecked on 2026-12-21.
+        command = 'for k in a b; do gh issue create --title "$k" --body-file $D/$k.md; done'
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_a_reason_turns_the_deny_into_an_ask(self):
+        output = self.run_hook('gh pr comment 1 --body "$BODY"\n# overage: a generated table')
+        self.assertEqual(output["permissionDecision"], "ask")
+        self.assertIn("cannot read", output["permissionDecisionReason"])
+        [entry] = self.log_lines()
+        self.assertEqual((entry["kind"], entry["words"], entry["reason"]),
+                         ("Issue or PR comment", None, "a generated table"))
+
+    def test_a_readable_post_in_the_same_command_is_still_measured(self):
+        command = f"gh pr comment 1 --body \"$BODY\" && gh pr review 1 --comment -b '{words(41)}'"
+        reason = self.run_hook(command)["permissionDecisionReason"]
+        self.assertIn("Review summary has 41", reason)
+        self.assertIn("cannot read", reason)
+
+
+class ExemptsWayfinderPosts(HookCase):
+    """Agents read wayfinder maps and their issues while working the map, so
+    those posts carry no word budget. The marker must open the body, so a
+    post that only quotes it, such as a PR about this hook, keeps its budget."""
+
+    MARKER = "<!-- wayfinder -->"
+
+    def test_a_marked_post_over_budget_passes(self):
+        path = self.write("map.md", f"{self.MARKER}\n{words(500)}\n")
+        self.assertIsNone(self.run_hook(f"gh issue create --title t --body-file {path.name}"))
+        self.assertIsNone(self.run_hook(f"gh issue comment 5 --body-file {path.name}"))
+
+    def test_a_marker_after_the_first_line_is_no_exemption(self):
+        path = self.write("body.md", f"{words(500)}\n\n{self.MARKER}\n")
+        self.assertEqual(self.decision(f"gh issue create --title t --body-file {path.name}"), "deny")
+
+    def test_a_quoted_marker_is_no_exemption(self):
+        path = self.write("body.md", f"Add `{self.MARKER}` to each post.\n{words(500)}\n")
+        self.assertEqual(self.decision(f"gh pr create --title t --body-file {path.name}"), "deny")
+
+    def test_broken_markup_is_still_denied(self):
+        path = self.write("map.md", f"{self.MARKER}\n{words(10)}\n\n<details>\n{words(10)}\n")
+        self.assertEqual(self.decision(f"gh issue create --title t --body-file {path.name}"), "deny")
+
+
 class ReadsEachFormOfBody(HookCase):
 
     def test_short_body_flag(self):
@@ -173,12 +261,12 @@ class ReadsEachFormOfBody(HookCase):
     def test_gh_by_its_path(self):
         self.assertEqual(self.decision(f"/opt/homebrew/bin/gh pr review 3 -b '{words(41)}'"), "deny")
 
-    def test_a_variable_body_passes_unmeasured(self):
+    def test_a_variable_body_is_denied(self):
         # The shell would expand $BODY, so the literal words are not the post.
-        self.assertIsNone(self.run_hook(f'gh pr create --title t --body "$BODY {words(500)}"'))
+        self.assertEqual(self.decision(f'gh pr create --title t --body "$BODY {words(10)}"'), "deny")
 
-    def test_a_backtick_body_passes_unmeasured(self):
-        self.assertIsNone(self.run_hook(f'gh pr create --title t --body "`cat x` {words(500)}"'))
+    def test_a_backtick_body_is_denied(self):
+        self.assertEqual(self.decision(f'gh pr create --title t --body "`cat x` {words(10)}"'), "deny")
 
     def test_a_dollar_in_single_quotes_is_literal(self):
         self.assertEqual(self.decision(f"gh pr create --title t --body '$HOME {words(150)}'"), "deny")
@@ -199,8 +287,8 @@ class ReadsEachFormOfBody(HookCase):
         command = f"gh api \\\n  repos/o/r/issues/3/comments \\\n  -f body='{words(101)}'"
         self.assertEqual(self.decision(command), "deny")
 
-    def test_cat_of_a_missing_file_passes_unmeasured(self):
-        self.assertIsNone(self.run_hook('gh pr create --title t --body "$(cat nowhere.md)"'))
+    def test_cat_of_a_missing_file_is_denied(self):
+        self.assertEqual(self.decision('gh pr create --title t --body "$(cat nowhere.md)"'), "deny")
 
     def test_body_file_with_equals(self):
         path = self.write("body.md", words(201))
@@ -241,10 +329,11 @@ class ReadsEachFormOfBody(HookCase):
         command = f"cat > body.md <<'EOF'\n{words(101)}\nEOF\ngh pr comment 1 --body-file body.md"
         self.assertEqual(self.decision(command), "deny")
 
-    def test_a_file_written_another_way_passes_unmeasured(self):
-        self.write("body.md", words(300))
-        self.assertIsNone(self.run_hook("python3 make.py >body.md && gh pr comment 1 --body-file body.md"))
-        self.assertIsNone(self.run_hook('echo x | tee body.md; gh pr comment 1 --body "$(cat body.md)"'))
+    def test_a_file_written_another_way_is_denied(self):
+        # The file on disk is stale, and the hook cannot know what replaces it.
+        self.write("body.md", words(3))
+        self.assertEqual(self.decision("python3 make.py >body.md && gh pr comment 1 --body-file body.md"), "deny")
+        self.assertEqual(self.decision('echo x | tee body.md; gh pr comment 1 --body "$(cat body.md)"'), "deny")
 
     def test_a_cd_moves_where_a_relative_path_resolves(self):
         (self.dir / "other").mkdir()
@@ -254,8 +343,8 @@ class ReadsEachFormOfBody(HookCase):
         self.assertEqual(self.decision('cd other && gh pr comment 1 --body "$(cat body.md)"'), "deny")
 
     def test_a_cd_to_a_variable_leaves_relative_paths_unreadable(self):
-        self.write("body.md", words(300))
-        self.assertIsNone(self.run_hook('cd "$DIR" && gh pr comment 1 --body-file body.md'))
+        self.write("body.md", words(3))
+        self.assertEqual(self.decision('cd "$DIR" && gh pr comment 1 --body-file body.md'), "deny")
 
     def test_a_heredoc_piped_into_gh(self):
         command = f"cat <<'EOF' | gh pr comment 1 --body-file -\n{words(101)}\nEOF"
@@ -282,12 +371,12 @@ class ReadsEachFormOfBody(HookCase):
         # Opening a FIFO with no writer blocks, and the hook would hang.
         os.mkfifo(self.dir / "pipe")
         self.assertIsNone(self.run_hook("gh pr view 3; cat pipe | head -c 8"))
-        self.assertIsNone(self.run_hook("gh pr comment 1 --body-file - < pipe"))
+        self.assertEqual(self.decision("gh pr comment 1 --body-file - < pipe"), "deny")
 
-    def test_a_file_too_large_to_post_passes_unmeasured(self):
+    def test_a_file_too_large_to_post_is_denied_unread(self):
         # GitHub refuses a body this size, so reading it buys nothing.
         self.write("huge.log", words(300_000))
-        self.assertIsNone(self.run_hook("cat huge.log | gh pr comment 1 --body-file -"))
+        self.assertEqual(self.decision("cat huge.log | gh pr comment 1 --body-file -"), "deny")
 
     def test_a_file_redirected_to_stdin(self):
         self.write("body.md", words(101))
@@ -314,11 +403,12 @@ class ReadsEachFormOfBody(HookCase):
         query = f'mutation {{ updateIssue(input: {{id: "I", body: "{words(500)}"}}) {{ issue {{ url }} }} }}'
         self.assertIsNone(self.run_hook(f"gh api graphql -f query='{query}'"))
 
-    def test_a_missing_body_file_passes_unmeasured(self):
-        self.assertIsNone(self.run_hook("gh pr create --title t --body-file nowhere.md"))
+    def test_a_missing_body_file_is_denied(self):
+        self.assertEqual(self.decision("gh pr create --title t --body-file nowhere.md"), "deny")
 
-    def test_stdin_with_no_heredoc_passes_unmeasured(self):
-        self.assertIsNone(self.run_hook("cat body.md | gh pr create --title t --body-file -"))
+    def test_stdin_from_an_unknown_command_is_denied(self):
+        self.assertEqual(self.decision("echo x | gh pr create --title t --body-file -"), "deny")
+        self.assertEqual(self.decision("cat body.md | gh pr create --title t --body-file -"), "deny")
 
     def test_a_pr_edit_without_a_body_passes(self):
         self.assertIsNone(self.run_hook("gh pr edit 3 --add-label bug"))
@@ -406,9 +496,9 @@ class ReadsGhApiPosts(HookCase):
         command = f"gh api 'repos/o/r/issues/3/comments?per_page=1' -f body='{words(101)}'"
         self.assertEqual(self.decision(command), "deny")
 
-    def test_a_dynamic_field_passes_unmeasured(self):
-        command = f'gh api repos/o/r/issues/3/comments -f body="$X {words(500)}"'
-        self.assertIsNone(self.run_hook(command))
+    def test_a_dynamic_field_is_denied(self):
+        command = f'gh api repos/o/r/issues/3/comments -f body="$X {words(10)}"'
+        self.assertEqual(self.decision(command), "deny")
 
     def test_a_field_read_from_stdin(self):
         command = f"gh api repos/o/r/issues/3/comments -F body=@- <<'EOF'\n{words(101)}\nEOF"
@@ -418,6 +508,11 @@ class ReadsGhApiPosts(HookCase):
         payload = json.dumps({"body": words(101)})
         command = f"gh api repos/o/r/issues/3/comments --input - <<'EOF'\n{payload}\nEOF"
         self.assertEqual(self.decision(command), "deny")
+
+    def test_an_input_it_cannot_read_is_denied(self):
+        # The payload may hold a body, so it fails closed like a body flag.
+        self.assertEqual(self.decision('gh api repos/o/r/issues/3/comments --input "$F"'), "deny")
+        self.assertEqual(self.decision("gh api repos/o/r/issues/3/comments --input nowhere.json"), "deny")
 
     def test_an_input_that_is_not_a_body_passes_unmeasured(self):
         for name, text in [("bad.json", "{not json " + words(500)),
@@ -473,10 +568,10 @@ class ReadsDiscussionMutations(HookCase):
         path = self.write("query.graphql", query)
         self.assertEqual(self.decision(f"gh api graphql -F query=@{path.name}"), "deny")
 
-    def test_a_bad_escape_in_a_query_body_passes_unmeasured(self):
+    def test_a_bad_escape_in_a_query_body_is_denied(self):
         query = ('mutation { addComment(input: {subjectId: "I", '
-                 f'body: "bad \\u12 {words(500)}"}}) {{ clientMutationId }} }}')
-        self.assertIsNone(self.run_hook(f"gh api graphql -f query='{query}'"))
+                 f'body: "bad \\u12 {words(10)}"}}) {{ clientMutationId }} }}')
+        self.assertEqual(self.decision(f"gh api graphql -f query='{query}'"), "deny")
 
     def test_a_query_passes(self):
         self.assertIsNone(self.run_hook("gh api graphql -f query='{ viewer { login } }'"))

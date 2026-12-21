@@ -65,18 +65,36 @@ HEREDOC_SUBSTITUTION = re.compile(rf"\$\(\s*cat\s*<<{PLACEHOLDER}(\d+){PLACEHOLD
 # GitHub refuses a body over 65,536 characters, so a larger file can never
 # post. The hook skips it rather than load a log it has no reason to read.
 MAX_BODY_BYTES = 1024 * 1024
-OPERATORS = ("&&", "||", ";", "|&", "|", "&", "\n", "(", ")")
+# Each `case` arm ends at one of these. The longest comes first, so `;;&`
+# does not read as `;;` and `&`.
+ARM_ENDS = (";;&", ";;", ";&")
+OPERATORS = ("&&", "||") + ARM_ENDS + (";", "|&", "|", "&", "\n", "(", ")")
 # `|&` pipes stderr too, so it feeds the next command like `|`.
 PIPES = ("|", "|&")
+# A command after one of these runs only when the command before it succeeds,
+# or only when it fails.
+GUARDS = ("&&", "||")
 OVERAGE = re.compile(r"#\s*overage:\s*(.*)", re.IGNORECASE)
 REDIRECT = re.compile(r"(\d*)(>>|>\||>|<)(.*)", re.DOTALL)
 
 
-# Words the shell reads before a command, as in `do gh …` or `if gh …`.
-RESERVED_WORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
-# A command after one of these runs in a branch that may not run, or that
-# another branch replaces.
-BRANCH_WORDS = {"then", "else", "elif"}
+# Words the shell reads as syntax, not as a command name, when they lead a
+# command: `do` in `do gh …`, or `fi` after a branch.
+RESERVED_WORDS = {"do", "done", "then", "else", "elif", "if", "fi", "for", "select", "while",
+                  "until", "case", "esac", "function", "!", "{", "}", "time"}
+# The words that open a block, and the closer that ends each one.
+OPENERS = {"if", "while", "until", "for", "select", "case", "{", "("}
+LOOPS = {"while", "until", "for", "select"}
+CLOSERS = {"fi": {"if"}, "done": LOOPS, "esac": {"case"}, "}": {"{"}, ")": {"("}}
+# A block after one of these may not run, or another block replaces it. A
+# `case` opens its first arm, and each arm end opens the next.
+BRANCHES = {"then", "elif", "else", "do", *ARM_ENDS}
+BLOCK_WORDS = OPENERS | BRANCHES | set(CLOSERS)
+# Operators that open, divide, or close a block, as a reserved word does.
+BLOCK_OPERATORS = ("(", ")", *ARM_ENDS)
+# Marks a function definition, from `function f` or `f ()`. The body runs only
+# when the function is called, if ever, so the block after it may not run.
+FUNCTION = "function"
 
 
 class Word:
@@ -102,11 +120,20 @@ class FileRef:
 
 class Command:
     """One simple command: its words, the file it reads stdin from, the
-    heredoc on its stdin, and the files its output goes to."""
+    heredoc on its stdin, and the files its output goes to.
 
-    def __init__(self, words, heredoc):
+    `piped` is set when a pipe feeds it from the command before. `guarded`
+    is set when `&&` or `||` comes before it, so it may not run. `continues`
+    is set when it runs only if the command before it does: after a pipe, or
+    after the `)` of a `$(…)` inside its own words."""
+
+    def __init__(self, words, heredoc=UNREADABLE, piped=False, guarded=False, keywords=(),
+                 continues=False):
         self.words, self.heredoc, self.stdin_path, self.outputs = [], heredoc, None, []
-        self.in_branch = False
+        self.piped, self.guarded, self.continues = piped, guarded, continues
+        # The words and operators before the command that open, divide, or
+        # close a block.
+        self.keywords = list(keywords)
         i = 0
         while i < len(words):
             word = words[i]
@@ -135,7 +162,14 @@ class Command:
         while self.words and not self.words[0].quoted and (
                 self.words[0].text in RESERVED_WORDS
                 or re.match(r"[A-Za-z_]\w*=", self.words[0].text)):
-            self.in_branch = self.in_branch or self.words[0].text in BRANCH_WORDS
+            if self.words[0].text == FUNCTION:
+                # Skip the function's name too, so a `{` after it reads as
+                # a reserved word.
+                self.keywords.append(FUNCTION)
+                self.words = self.words[2:]
+                continue
+            if self.words[0].text in BLOCK_WORDS:
+                self.keywords.append(self.words[0].text)
             self.words = self.words[1:]
 
     @property
@@ -143,13 +177,119 @@ class Command:
         return Path(self.words[0].text).name if self.words else ""
 
 
+class Block:
+    """A block of the call, such as a loop body or an `if` branch, and the
+    files its commands wrote. `conditional` is set when the block may not
+    run, so its writes are unreadable once it closes."""
+
+    def __init__(self, keyword, conditional, guarded=False):
+        self.keyword, self.conditional, self.writes = keyword, conditional, {}
+        # Set when a guard came before the block. The guard covers the rest
+        # of the pipeline after the block closes, as in `x && { …; } | tee f`.
+        self.guarded = guarded
+        # For a loop, its place in the order the call opens loops.
+        self.loop = None
+
+
+class LoopEffects:
+    """What one pass of a loop leaves for the next pass to read: the files it
+    writes, whether it writes a file the hook cannot name, and whether it
+    ends in a directory other than the one it started in."""
+
+    def __init__(self, start):
+        self.paths, self.unknown_write, self.moved, self.start = set(), False, False, start
+
+
 class Shell:
     """What the hook knows of the shell as the call runs, one command at a
-    time: the directory it is in, and the files earlier commands wrote."""
+    time: the directory it is in, and the files earlier commands wrote.
 
-    def __init__(self, cwd, bodies):
-        self.cwd, self.bodies, self.written = cwd, bodies, {}
+    A read sees a write made in its own block or an enclosing one. A branch
+    sees no write from the branch it replaces.
+
+    A loop's next pass reads what its last pass wrote, even when the write
+    comes after the read. `loop_effects` holds each loop's LoopEffects from
+    an earlier run over the same call, and this run applies them as the loop
+    opens. This run records its own in `self.loop_effects`."""
+
+    def __init__(self, cwd, bodies, loop_effects=None):
+        self.cwd, self.bodies, self.blocks = cwd, bodies, [Block(None, False)]
         self.unknown_write = False
+        # Set between a function's name and its body.
+        self.defining = False
+        self.seeds, self.loop_effects = loop_effects, []
+        # Whether the command just entered may not run, and whether the
+        # pipeline it belongs to may not.
+        self.guarded = self.pipeline_guarded = False
+
+    def enter(self, command):
+        """Open, divide, or close the blocks the command's leading words name.
+        A guard before the command guards the first block it opens, as the
+        `if` in `x && if …`."""
+        guarded = command.guarded or (command.continues and self.pipeline_guarded)
+        for keyword in command.keywords:
+            if keyword == FUNCTION:
+                self.defining = True
+                continue
+            # The `)` after a case pattern, as in `a)`, closes no subshell.
+            if keyword == ")" and self.blocks[-1].keyword != "(":
+                continue
+            if keyword in CLOSERS:
+                # The guard after a closer is the one its block opened with.
+                block = self.close(CLOSERS[keyword], through=True)
+                guarded = bool(block and block.guarded)
+                continue
+            if keyword in ("elif", "else"):
+                self.close({"if"}, through=False)
+            elif keyword in ARM_ENDS:
+                self.close({"case"}, through=False)
+            block = Block(keyword, guarded or self.defining or keyword in BRANCHES, guarded)
+            self.blocks.append(block)
+            if keyword in LOOPS:
+                self.open_loop(block)
+            if keyword == "case":
+                self.blocks.append(Block(";;", True))
+            guarded = self.defining = False
+        self.guarded = self.pipeline_guarded = guarded
+
+    def open_loop(self, block):
+        """Number the loop, and apply what its passes leave for the next."""
+        block.loop = len(self.loop_effects)
+        self.loop_effects.append(LoopEffects(self.cwd))
+        if not self.seeds:
+            return
+        effects = self.seeds[block.loop]
+        for path in effects.paths:
+            block.writes[path] = UNREADABLE
+        self.unknown_write = self.unknown_write or effects.unknown_write
+        if effects.moved:
+            self.cwd = None
+
+    def open_loops(self):
+        """The LoopEffects of each loop the current command runs in."""
+        return [self.loop_effects[block.loop] for block in self.blocks if block.loop is not None]
+
+    def close(self, openers, through):
+        """Find the nearest block that one of `openers` opened. Close every
+        block above it, and that block too when `through` is set. With no such
+        block open, close nothing: a stray closer is a syntax error. Return
+        the last block closed."""
+        index = next((i for i in range(len(self.blocks) - 1, 0, -1)
+                      if self.blocks[i].keyword in openers), None)
+        block = None
+        while index is not None and len(self.blocks) > (index if through else index + 1):
+            block = self.blocks.pop()
+            if block.loop is not None:
+                # The next pass starts where this one ended.
+                effects = self.loop_effects[block.loop]
+                effects.moved = self.cwd != effects.start
+            for path, text in block.writes.items():
+                self.blocks[-1].writes[path] = UNREADABLE if block.conditional else text
+        return block
+
+    def block_that_wrote(self, path):
+        """The block that holds the latest write to the path, if any."""
+        return next((block for block in reversed(self.blocks) if path in block.writes), None)
 
     def path(self, path):
         """The absolute path, or None when the shell's directory is unknown."""
@@ -168,8 +308,9 @@ class Shell:
         path = self.path(path)
         if path is None:
             return UNREADABLE
-        if path in self.written:
-            return self.written[path]
+        block = self.block_that_wrote(path)
+        if block:
+            return block.writes[path]
         try:
             # Only a regular file is safe to open: a FIFO or a device such as
             # /dev/zero blocks or never ends, and the hook would hang.
@@ -217,9 +358,14 @@ class Shell:
             path = None if target.dynamic else self.path(target.text)
             if path is None:
                 self.unknown_write = True
+                for effects in self.open_loops():
+                    effects.unknown_write = True
             else:
-                # A branch may not run, so the file may hold either body.
-                self.written[path] = UNREADABLE if append or command.in_branch else output
+                # A guarded command may not run, so the file may hold either
+                # body. A guard before a reserved word guards its block instead.
+                self.blocks[-1].writes[path] = UNREADABLE if append or self.guarded else output
+                for effects in self.open_loops():
+                    effects.paths.add(path)
         return output
 
     def output(self, command, piped_from):
@@ -363,8 +509,12 @@ def tokenize(command, bodies):
 
 
 def simple_commands(tokens):
-    """Each simple command, and whether a pipe feeds it from the one before."""
-    commands, words, heredoc, piped = [], [], UNREADABLE, False
+    """Each simple command in order. A block operator, such as `(`, comes as
+    a command with no words that holds it as its keyword."""
+    commands, words, heredoc, piped, guarded = [], [], UNREADABLE, False, False
+    # The operator before the next command, when that command continues the
+    # one before: a pipe, or the `)` that ends a `$(…)`.
+    joined_by = None
     for token in tokens + [";"]:
         if isinstance(token, Word):
             words.append(token)
@@ -373,14 +523,42 @@ def simple_commands(tokens):
         elif token == "\n" and not words:
             # A line break straight after `|`, `&&`, or another line break
             # ends no command, so a pipe at the end of a line still feeds
-            # the command on the next one.
+            # the command on the next one. After a `)` it ends the command.
+            if joined_by == ")":
+                joined_by = None
             continue
         else:
+            continues = joined_by is not None
             if words:
-                commands.append((Command(words, heredoc), piped))
+                commands.append(Command(words, heredoc, piped, guarded, continues=continues))
+                continues = False
+            if token == ")" and not words and function_name(commands):
+                # `f ()` defines a function.
+                commands[-1] = Command([], keywords=[FUNCTION])
+            elif token in BLOCK_OPERATORS:
+                # A guard before `(` guards the subshell. A guard before `)`
+                # ends with the subshell, as in `$(a || true)`.
+                commands.append(Command([], guarded=guarded and token == "(", keywords=[token],
+                                        continues=continues))
             piped = token in PIPES and bool(words)
+            guarded = token in GUARDS
+            joined_by = token if token in PIPES or token == ")" else None
             words, heredoc = [], UNREADABLE
     return commands
+
+
+def function_name(commands):
+    """Whether the last command is the `(` of an empty `()` that follows a
+    function's name. `f ()` and `then f ()` have one plain word before it,
+    and `function f ()` has none. An empty array, as in `labels=()`, has
+    neither."""
+    if len(commands) < 2 or commands[-1].keywords != ["("]:
+        return False
+    before = commands[-2]
+    if before.keywords[-1:] == [FUNCTION] and not before.words:
+        return True
+    return (len(before.words) == 1 and not before.words[0].dynamic
+            and not before.outputs and before.stdin_path is None)
 
 
 # --- Finding the posts ---------------------------------------------------------
@@ -620,12 +798,22 @@ def posts_in(command, cwd):
     command, bodies = substitute_heredocs(command)
     command = substitute_cats(command, bodies)
     tokens, reason = tokenize(command, bodies)
-    shell, posts, piped_output = Shell(cwd, bodies), [], UNREADABLE
-    for command, piped in simple_commands(tokens):
-        stdin = shell.stdin(command, piped_output if piped else UNREADABLE)
+    commands = simple_commands(tokens)
+    # The first run finds what each loop's pass leaves, for the second to read.
+    first = Shell(cwd, bodies)
+    follow(commands, first)
+    return follow(commands, Shell(cwd, bodies, first.loop_effects)), reason
+
+
+def follow(commands, shell):
+    """Run the commands through the shell, and return the posts they make."""
+    posts, piped_output = [], UNREADABLE
+    for command in commands:
+        shell.enter(command)
+        stdin = shell.stdin(command, piped_output if command.piped else UNREADABLE)
         posts.extend(gh_posts(command, shell, stdin))
-        piped_output = shell.run(command, piped_output if piped else UNREADABLE)
-    return posts, reason
+        piped_output = shell.run(command, piped_output if command.piped else UNREADABLE)
+    return posts
 
 
 # --- Deciding ------------------------------------------------------------------

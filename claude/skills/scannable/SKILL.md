@@ -67,7 +67,7 @@ Four things stay visible whatever the count, because a reader who never opens `<
 - the reason behind a decision, usually the clause that starts "because"
 - what could break, and for whom
 
-The last of these also applies to each item in a list. A release's change list, for example, can hold items that change what users see or do. Before you move such a list into `<details>`, write a visible line that names those items and who they affect.
+All four apply inside a list too: keep each item that carries one visible, or name those items in one visible line. A release's change list, for example, can hold items that change what users see or do, and each of those is what could break, and for whom. Before you move such a list into `<details>`, write a visible line that names those items and who they affect.
 
 When the draft cannot fit its budget without hiding one of those four, stop editing, and write one line on what the extra words carry. That line is the overage reason. It goes to the user, not into the post, because a note about length tells the reader nothing.
 

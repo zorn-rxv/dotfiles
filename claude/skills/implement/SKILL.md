@@ -75,7 +75,7 @@ Then list the pages the change touches, so the user can check them by hand witho
 
 Push the branch, then hand off to `pull-request`. It owns the body and the opening — the story, the flavor, the reviewer's evidence, and the checks that run before `gh pr create`. Pass it the card URL so it can read the work behind the change. For a QuestLog issue, pass the issue's path instead, so it can record the PR in that issue's `prs` list. For a GitHub issue, pass its number, so it can write the line that links the PR to the issue.
 
-Two things it needs from here that it cannot see on its own. First, when step 4 reached the re-review cap, list the second re-review's fix commits under `Worth a reviewer's attention`, so the reviewer knows where to look closest. Second, carry over the findings from step 4 that you declined and a reviewer might reasonably overturn — a trade-off you picked a side on, a risk you are accepting, a deviation from the task. Leave out false positives, nits, and out-of-scope suggestions; the PR body is for a reviewer who has not seen the work, not a log of the review.
+Two things it needs from here that it cannot see on its own. First, when step 4 reached the re-review cap, list the second re-review's fix commits under `Worth a reviewer's attention`, so the reviewer knows where to look closest. Second, carry over the findings from step 4 that you declined and a reviewer might reasonably overturn — a trade-off you picked a side on, a risk you are accepting, a deviation from the task. Leave out false positives, nits, and out-of-scope suggestions; the PR body is for a reviewer who has not seen the work, not a log of the review. `pull-request` places each one and fits the body to its budget, so a finding may land inside `<details>` rather than in `Worth a reviewer's attention`.
 
 ## 6. Work the review feedback
 
@@ -104,7 +104,9 @@ gh api repos/<owner>/<repo>/pulls/<pr>/comments/<comment-id>/replies -f body="$(
 
 Write the body to a file and pass it with `$(cat …)` — an inline body loses backticks in fish, silently.
 
-A reply is a sentence or two saying what you did or why you did not. "Fixed in `<sha>`" is complete; so is a declined finding with its reason. An unanswered thread reads as one you missed.
+A reply is a sentence or two saying what you did or why you did not. "Fixed in `<sha>`" is complete; so is a declined finding with its reason. An unanswered thread reads as one you missed. Hand each reply file to `scannable` as a thread reply before you post it.
+
+When a review changes what the PR body should say, such as a finding you now decline, rewrite the body through `pull-request`. Its budget step fits the new body before `gh pr edit` posts it.
 
 **Log the escapes.** An escape is a comment that finds a real problem the step 4 review could have caught from the diff and the repo alone. A finding that needed outside context, such as product intent, an unwritten team preference, or production data, is not an escape, and neither is a nit. The log turns each review a person gives into a lesson for the pre-PR review, so the same kind of miss does not reach a person twice.
 

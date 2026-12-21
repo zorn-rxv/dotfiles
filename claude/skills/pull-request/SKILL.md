@@ -1,6 +1,6 @@
 ---
 name: pull-request
-description: Tell the story of a change in its pull request — the problem, the fix, and what deserves the reviewer's attention — then open it. Use when a change is ready for a PR, when an existing PR body needs rewriting, and when another skill needs a PR opened.
+description: Tell the story of a change in its pull request — the problem, the fix, and what the reviewer must decide — then open it. Use when a change is ready for a PR, when an existing PR body needs rewriting, and when another skill needs a PR opened.
 license: MIT
 metadata:
   origin: https://github.com/zorn/dotfiles/issues/28
@@ -10,7 +10,7 @@ metadata:
 
 # Pull Request
 
-A PR body has one reader: someone without your context, who will skim anything long. **Tell the story** — what was wrong, what you did about it, and what they should push back on — in about 250 words.
+A PR body has one reader: someone without your context, who will skim anything long. **Tell the story**: what was wrong, what you did about it, and what they must decide. Its visible words fit the PR body budget, 150, which `scannable` holds. Depth goes in `<details>`, where it costs no visible words.
 
 ## 1. Read the change and name its flavor
 
@@ -18,52 +18,46 @@ A PR body has one reader: someone without your context, who will skim anything l
 
 Three flavors, told apart by what the reviewer cannot get from the diff alone:
 
-- **Behavior change** — the software now does something different. The reviewer needs to *see* it behave, so this is the flavor that carries a demo path and screenshots.
-- **Artifact** — the change commits a document: research, an ADR, a spec, a prototype. The artifact *is* the diff, so reading it is the review. The body gives the headline of each finding and the decision it changes, not the findings themselves.
-- **Mechanical** — dependency bumps, generated output, sweeping renames. The reviewer needs the verification evidence and whatever you did by hand against the pattern.
+- **Behavior change**: the software now does something different. The reviewer needs to *see* it behave, so this flavor carries a demo path, and a picture when the change is visible.
+- **Artifact**: the change commits a document, such as research, an ADR, a spec, or a prototype. The artifact *is* the diff, so reading it is the review. The body gives the headline of each finding and the decision it changes, not the findings themselves.
+- **Mechanical**: dependency bumps, generated output, sweeping renames. The reviewer needs the verification evidence and whatever you did by hand against the pattern.
 
 Name the flavor before drafting. It decides which moves below apply.
 
 ## 2. Tell the story
 
-Four moves, in order. Name each heading after its own content — `Three findings that change the export format`, `What changes in a browser` — rather than reaching for `Summary` or `What changed`.
+The body has these parts, in this order:
 
-1. **Open with what this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The line that names the work item, such as the card link, goes above this paragraph, as the checks below require.
-2. **Disclose the risk.** Say what could break and for whom, and how to undo it — "A revert undoes this", or "A revert won't undo this: the migration drops `legacy_notes`." Name what a revert would not restore. Then say what did *not* change and what the suite says — "No production behavior changes here; the suite is unchanged at 327 passing." Keep the disclosure short: it is what a reviewer leans on to decide how hard to look.
-3. **Carry the substance under content-named headings.** Lead each with a claim rather than a topic. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo.
-4. **End with `Worth a reviewer's attention`.** Bold-led bullets, one per judgment call the reviewer might overturn — a skipped lint rule, a deviation from what the task specified, a trade-off you picked a side on. This is the section that earns the review; write it even when the list has one item.
+1. **What this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The line that names the work item, such as the card link, goes above this paragraph, as the checks below require.
+2. **The substance**, under headings named for their content, such as `Three findings that change the export format`. Lead each with a claim rather than a topic. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo. An alternative you considered gets a headline and a link to where it was argued.
+3. **Risk**, as a `<details>` block whose `<summary>` line starts `Risk:` and says what could break and for whom, or that nothing does. Inside goes how to undo it, such as "A revert won't undo this: the migration drops `legacy_notes`", and what did *not* change. The summary line stays visible, so a reviewer who opens nothing still knows how hard to look.
+4. **How I verified**, as a `<details>` block whose `<summary>` line starts `How I verified:` and gives the result, such as "the suite passes, 327 tests". Inside goes the evidence and, for a behavior change, the demo path.
+5. **`Worth a reviewer's attention`**, only when the reviewer must decide something: a skipped lint rule, a deviation from what the task specified, a trade-off you picked a side on. At most three items, one line each. Leave the section out when nothing needs a decision.
 
-Alternatives you considered belong here as a headline and a link to where they were argued. The reader who wants the full case follows the link; everyone else needs the sentence.
+The two fixed headings, `Risk` and `How I verified`, are the same in every PR, so a reader knows where to look. Write them in this form, with a blank line after the `<summary>` line and before `</details>`, or GitHub renders the Markdown inside as plain text:
+
+```markdown
+<details>
+<summary>Risk: a revert undoes this; no production behavior changes.</summary>
+
+The detail, in ordinary Markdown.
+
+</details>
+```
 
 ## 3. Show it working
 
-Every flavor gets a picture when it has a shape to show. A behavior change gets a demo path and a screenshot; a change with nothing to screenshot gets a sketch.
+Add one picture only when visible behavior changes: a screenshot of the new state. Describe the old state in a sentence. When the change is an interaction rather than a state, such as a drag or a multi-step flow, the one picture is a screen recording instead. Save it as mp4, mov, or webm, and put the bare reference on a paragraph of its own, `![](<scratch>/demo.mp4)`, which GitHub renders as an inline player. Video takes no alt text, so say what it shows in the sentence above it.
 
-**The demo path** costs nothing and goes stale slower than an image. Take the port from the project's config and the route from the router's own generated list (`mix phx.routes` in a Phoenix app) rather than reading the router by eye, then say what to click. Where the repo already documents how to inspect a running app, link that document rather than restating it.
+**The demo path** goes in `How I verified`. Take the port from the project's config and the route from the router's own generated list (`mix phx.routes` in a Phoenix app) rather than reading the router by eye, then say what to click. Where the repo already documents how to inspect a running app, link that document rather than restating it.
 
-**The screenshot is the part reviewers actually look at, so a visible change gets one.** Capture the new state with browser automation against the running app, and reference it in the body by its absolute path. `gh` resolves a relative path from the directory it runs in, not the body file's, so a relative reference breaks as soon as the two differ. Step 4 uploads it with `gh --attach`, which rewrites the reference in place and keeps its position and alt text. The flag needs `gh` 2.99.0 or later, so check `gh --version` before capturing anything. [reference/images.md](reference/images.md) covers what the upload does, the two forms that silently fail, and the theme-aware light/dark pair that `--attach` cannot serve.
+**Capture the screenshot** with browser automation against the running app, and reference it in the body by its absolute path. `gh` resolves a relative path from the directory it runs in, not the body file's, so a relative reference breaks as soon as the two differ. Step 5 uploads it with `gh --attach`, which rewrites the reference in place and keeps its position and alt text. The flag needs `gh` 2.99.0 or later, so check `gh --version` before capturing anything. If the app renders differently across clients, say which one you captured. [reference/images.md](reference/images.md) covers what the upload does, the size limits, the two forms that silently fail, and the theme-aware light/dark pair that `--attach` cannot serve.
 
-Include a **before** shot whenever it is cheap — the base ref is already built, or the change is confined to markup and styles. When capturing it would mean a cold rebuild of the base ref, describe the old state in a sentence and show the new one alone. Seed both captures from the same fixtures, so the difference in the image is the change and nothing else. If the app renders differently across clients, say which one you captured.
+## 4. Fit the budget
 
-Stack the pair vertically rather than side by side — two half-width images make the difference between them harder to see, which is the one thing the pair exists to show.
+Save the body to a file, and hand it to `scannable` as a PR body. It edits the file in place, down to the budget. Then read its list of what it moved and cut, and restore anything it got wrong. The pass is done when `scannable` reports the body within 150 visible words, or the user has approved the overage.
 
-```markdown
-**Before**
-
-![Settings panel, before](<scratch>/before.png)
-
-**After**
-
-![Settings panel, after](<scratch>/after.png)
-```
-
-**A screen recording** earns its place when the change is an interaction rather than a state — a drag, a transition, a multi-step flow. Save it as mp4, mov, or webm and put the bare reference on a paragraph of its own, `![](<scratch>/demo.mp4)`, which GitHub renders as an inline player. Video takes no alt text, so say what it shows in the sentence above it. Size limits are in [reference/images.md](reference/images.md).
-
-**A runtime transcript** earns its place when the change's value is a return shape or an edge case that reads better as a session than as a test name. Compose it from `mix run -e` output against seeded fixtures. Piping into `iex -S mix` prints the prompt and the result with the input missing — `iex(1)> 2` for an input of `1 + 1` — so the transcript it produces misrepresents what was typed.
-
-**A sketch** is the picture for a change with nothing to screenshot — a refactor, a new control flow, a file reshuffle — whatever its flavor. Use the smallest one that makes the point, placed beside the sentence it supports: a call tree for control flow, a shallow file tree for a layout change, a Mermaid diagram for data flowing between components, or a `diff` of any of these when the point is what moved. Keep only the calls, files and boundaries the point needs.
-
-## 4. Check, then open
+## 5. Check, then open
 
 Mechanical checks, no judgment in any of them:
 
@@ -77,10 +71,10 @@ Mechanical checks, no judgment in any of them:
 
 Open it as a **draft**, always. A draft says the PR is not yet asking for review, which leaves the user room to tinker before peers are pulled in. Marking it ready with `gh pr ready` is the user's call.
 
-Open it with a body file rather than an inline `--body`, which loses backticks in fish, silently. Add one `--attach` per referenced file; rewriting an existing PR's body takes the same flags on `gh pr edit <n>`:
+Open it with the body file `scannable` edited, rather than an inline `--body`, which loses backticks in fish, silently. Add one `--attach` per referenced file. Rewriting an existing PR's body takes the same flags on `gh pr edit <n>`, after the new body passes step 4:
 
 ```
-gh pr create --draft --title "<title>" --body-file <path> --attach <scratch>/before.png --attach <scratch>/after.png
+gh pr create --draft --title "<title>" --body-file <path> --attach <scratch>/after.png
 ```
 
 A failed attachment still creates the PR and prints its URL, but `gh` exits non-zero. Recover with `gh pr edit <n> --body-file <path>` and every `--attach` again, since the original body file still holds the local paths.

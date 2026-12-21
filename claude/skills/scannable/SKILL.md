@@ -67,6 +67,8 @@ Four things stay visible whatever the count, because a reader who never opens `<
 
 When the draft cannot fit its budget without hiding one of those four, stop editing. Ask the user to approve the overage, with the count, the budget, and one line on what the extra words carry. The reason goes to the user, not into the post, because a note about length tells the reader nothing.
 
+A post made with `gh` gets that approval from a hook instead. The hook stops any `gh` post over its budget. End the `gh` command with a line `# overage: <what the extra words carry>`, and the hook shows the user a permission prompt with the count, the budget, and that line. A shell comment never reaches the post. Do not also ask in chat, because the prompt is the approval.
+
 ## 3. Report
 
 Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Restore a changed fact to its original claim. Put a missing fact back where it was when the draft has room, and otherwise into `<details>`, unless it is one of the four things that stay visible. Then re-measure, and when the draft is over budget again, return to the Edit passes.

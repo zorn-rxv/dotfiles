@@ -177,21 +177,6 @@ class DeniesABodyItCannotRead(HookCase):
         command = 'for k in a b; do gh issue create --title "$k" --body-file $D/$k.md; done'
         self.assertEqual(self.decision(command), "deny")
 
-    def test_a_file_written_inside_a_loop_is_measured_as_written(self):
-        # A `cat` after `do` writes the file the hook reads next, as one
-        # outside a loop does.
-        command = ("for k in a b; do cat > b.md <<'EOF'\nA short body.\nEOF\n"
-                   "gh issue create --title t --body-file b.md; done")
-        self.assertIsNone(self.run_hook(command))
-
-    def test_a_file_written_in_a_branch_is_unreadable(self):
-        # A branch may not run, or another branch may write the file, so the
-        # hook cannot tell which body posts.
-        command = (f"if [ -n \"$X\" ]; then cat > b.md <<'EOF'\n{words(300)}\nEOF\n"
-                   "else cat > b.md <<'EOF'\nshort\nEOF\nfi\n"
-                   "gh issue create --title t --body-file b.md")
-        self.assertIn("cannot read", self.run_hook(command)["permissionDecisionReason"])
-
     def test_a_reserved_word_before_gh_is_skipped(self):
         for prefix in ("do", "then", "else", "!", "{", "time", "if"):
             with self.subTest(prefix=prefix):
@@ -215,6 +200,84 @@ class DeniesABodyItCannotRead(HookCase):
         reason = self.run_hook(command)["permissionDecisionReason"]
         self.assertIn("Review summary has 41", reason)
         self.assertIn("cannot read", reason)
+
+
+class ReadsWritesUnderControlFlow(HookCase):
+    """A write that may not run, or that another write may replace, leaves
+    the file holding either body. The hook cannot tell which one posts, so
+    once the block that holds the write closes, the file is unreadable."""
+
+    # Replaces the file on disk, which is over budget, with a body that fits.
+    SHORT_WRITE = "cat > b.md <<'EOF'\nA short body.\nEOF\n"
+    POST = "gh issue create --title t --body-file b.md"
+
+    def setUp(self):
+        super().setUp()
+        self.write("b.md", words(300))
+
+    def assert_unreadable(self, command):
+        output = self.run_hook(command)
+        self.assertIsNotNone(output, "the post went through unchecked")
+        self.assertIn("cannot read", output["permissionDecisionReason"])
+
+    def test_a_file_written_inside_a_loop_is_measured_as_written(self):
+        # A `cat` after `do` writes the file the hook reads next, as one
+        # outside a loop does.
+        command = ("for k in a b; do cat > b.md <<'EOF'\nA short body.\nEOF\n"
+                   "gh issue create --title t --body-file b.md; done")
+        self.assertIsNone(self.run_hook(command))
+
+    def test_a_file_written_in_a_branch_is_unreadable(self):
+        # A branch may not run, or another branch may write the file, so the
+        # hook cannot tell which body posts.
+        command = (f"if [ -n \"$X\" ]; then cat > b.md <<'EOF'\n{words(300)}\nEOF\n"
+                   "else cat > b.md <<'EOF'\nshort\nEOF\nfi\n"
+                   "gh issue create --title t --body-file b.md")
+        self.assertIn("cannot read", self.run_hook(command)["permissionDecisionReason"])
+
+    def test_a_write_after_a_semicolon_in_a_branch_is_unreadable_after_it(self):
+        self.assert_unreadable(f"if [ -n \"$X\" ]; then :; {self.SHORT_WRITE}fi\n{self.POST}")
+
+    def test_a_write_after_and_or_or_is_unreadable(self):
+        for guard in ("&&", "||"):
+            with self.subTest(guard=guard):
+                self.assert_unreadable(f"[ -n \"$X\" ] {guard} {self.SHORT_WRITE}{self.POST}")
+
+    def test_a_write_in_a_loop_body_is_unreadable_after_the_loop(self):
+        # A loop body may run no times.
+        for loop in ("while read x", "until [ -n \"$X\" ]", "for k in $KEYS"):
+            with self.subTest(loop=loop):
+                self.assert_unreadable(f"{loop}; do {self.SHORT_WRITE}done\n{self.POST}")
+
+    def test_a_write_in_a_case_arm_is_unreadable_after_the_case(self):
+        self.assert_unreadable(f"case \"$X\" in\na) {self.SHORT_WRITE};;\nesac\n{self.POST}")
+
+    def test_a_case_arm_sees_no_write_from_the_arm_before_it(self):
+        self.assert_unreadable(f"case \"$X\" in\na) {self.SHORT_WRITE};;\nb) {self.POST};;\nesac")
+
+    def test_a_write_in_a_guarded_group_is_unreadable_after_it(self):
+        for group in ("{ %s}", "( %s)"):
+            with self.subTest(group=group):
+                self.assert_unreadable(f"[ -n \"$X\" ] && {group % self.SHORT_WRITE}\n{self.POST}")
+
+    def test_a_write_in_a_function_body_is_unreadable_after_it(self):
+        # A function body runs only when the function is called, if ever.
+        for definition in ("f() {", "f () {", "function f {", "function f() {"):
+            with self.subTest(definition=definition):
+                self.assert_unreadable(f"{definition} {self.SHORT_WRITE}}}\n{self.POST}")
+
+    def test_a_write_is_measured_as_written_in_its_own_block_and_those_inside_it(self):
+        shapes = {
+            "same branch": f"if [ -n \"$X\" ]; then :; {self.SHORT_WRITE}{self.POST}; fi",
+            "inner branch": f"{self.SHORT_WRITE}if [ -n \"$X\" ]; then {self.POST}; fi",
+            "same arm": f"case \"$X\" in\na) {self.SHORT_WRITE}{self.POST};;\nesac",
+            "unguarded group": f"{{ {self.SHORT_WRITE}}}\n{self.POST}",
+            "unguarded subshell": f"( {self.SHORT_WRITE})\n{self.POST}",
+            "guarded group": f"[ -n \"$X\" ] && {{ {self.SHORT_WRITE}{self.POST}; }}",
+        }
+        for shape, command in shapes.items():
+            with self.subTest(shape=shape):
+                self.assertIsNone(self.run_hook(command))
 
 
 class ExemptsWayfinderPosts(HookCase):

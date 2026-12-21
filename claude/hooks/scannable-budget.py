@@ -78,24 +78,22 @@ OVERAGE = re.compile(r"#\s*overage:\s*(.*)", re.IGNORECASE)
 REDIRECT = re.compile(r"(\d*)(>>|>\||>|<)(.*)", re.DOTALL)
 
 
-# Words the shell reads before a command, as in `do gh …` or `if gh …`.
+# Words the shell reads as syntax, not as a command name, when they lead a
+# command: `do` in `do gh …`, or `fi` after a branch.
 RESERVED_WORDS = {"do", "done", "then", "else", "elif", "if", "fi", "for", "select", "while",
                   "until", "case", "esac", "function", "!", "{", "}", "time"}
-# Reserved words that open, divide, or close a block. Each opener's block
-# ends at its closer.
+# The words that open a block, and the closer that ends each one.
 OPENERS = {"if", "while", "until", "for", "select", "case", "{", "("}
-CLOSERS = {"fi": {"if"}, "done": {"while", "until", "for", "select"}, "esac": {"case"},
-           "}": {"{"}, ")": {"("}}
-# The words after one of these, as in `for k in a b`, name no command.
-HEADERS = {"for", "select", "case"}
+LOOPS = {"while", "until", "for", "select"}
+CLOSERS = {"fi": {"if"}, "done": LOOPS, "esac": {"case"}, "}": {"{"}, ")": {"("}}
 # A block after one of these may not run, or another block replaces it. A
 # `case` opens its first arm, and each arm end opens the next.
 BRANCHES = {"then", "elif", "else", "do", *ARM_ENDS}
 BLOCK_WORDS = OPENERS | BRANCHES | set(CLOSERS)
 # Operators that open, divide, or close a block, as a reserved word does.
 BLOCK_OPERATORS = ("(", ")", *ARM_ENDS)
-# Defines a function, as `function f` or `f ()` does. The function's body runs
-# only when it is called, if ever, so the block after it may not run.
+# Marks a function definition, from `function f` or `f ()`. The body runs only
+# when the function is called, if ever, so the block after it may not run.
 FUNCTION = "function"
 
 
@@ -122,14 +120,17 @@ class FileRef:
 
 class Command:
     """One simple command: its words, the file it reads stdin from, the
-    heredoc on its stdin, and the files its output goes to."""
+    heredoc on its stdin, and the files its output goes to.
 
-    def __init__(self, words, heredoc):
+    `piped` is set when a pipe feeds it from the command before. `guarded`
+    is set when `&&` or `||` comes before it, so it may not run."""
+
+    def __init__(self, words, heredoc=UNREADABLE, piped=False, guarded=False, keywords=()):
         self.words, self.heredoc, self.stdin_path, self.outputs = [], heredoc, None, []
-        # The reserved words before the command that open or close a block.
-        self.keywords = []
-        # Set when `&&` or `||` comes before the command, so it may not run.
-        self.guarded = False
+        self.piped, self.guarded = piped, guarded
+        # The words and operators before the command that open, divide, or
+        # close a block.
+        self.keywords = list(keywords)
         i = 0
         while i < len(words):
             word = words[i]
@@ -166,7 +167,7 @@ class Command:
                 continue
             if self.words[0].text in BLOCK_WORDS:
                 self.keywords.append(self.words[0].text)
-            self.words = [] if self.words[0].text in HEADERS else self.words[1:]
+            self.words = self.words[1:]
 
     @property
     def name(self):
@@ -180,6 +181,8 @@ class Block:
 
     def __init__(self, keyword, conditional):
         self.keyword, self.conditional, self.writes = keyword, conditional, {}
+        # For a loop, its place in the order the call opens loops.
+        self.loop = None
 
 
 class Shell:
@@ -187,17 +190,24 @@ class Shell:
     time: the directory it is in, and the files earlier commands wrote.
 
     A read sees a write made in its own block or an enclosing one. A branch
-    sees no write from the branch it replaces."""
+    sees no write from the branch it replaces.
 
-    def __init__(self, cwd, bodies):
+    A loop's next pass reads what its last pass wrote, even when the write
+    comes after the read. `loop_writes` lists the files each loop writes,
+    from an earlier run over the same call, so each is unreadable from the
+    loop's start. This run records its own in `self.loop_writes`."""
+
+    def __init__(self, cwd, bodies, loop_writes=None):
         self.cwd, self.bodies, self.blocks = cwd, bodies, [Block(None, False)]
         self.unknown_write = False
         # Set between a function's name and its body.
         self.defining = False
+        self.seeds, self.loop_writes = loop_writes, []
 
     def enter(self, command):
-        """Open, divide, or close the blocks the command's reserved words name.
-        A guard before the first word, as in `x && if …`, guards its block."""
+        """Open, divide, or close the blocks the command's leading words name.
+        A guard before the command guards the first block it opens, as the
+        `if` in `x && if …`."""
         guarded = command.guarded
         for keyword in command.keywords:
             if keyword == FUNCTION:
@@ -213,16 +223,21 @@ class Shell:
                 self.close({"if"}, through=False)
             elif keyword in ARM_ENDS:
                 self.close({"case"}, through=False)
-            self.blocks.append(Block(keyword, guarded or self.defining or keyword in BRANCHES))
+            block = Block(keyword, guarded or self.defining or keyword in BRANCHES)
+            self.blocks.append(block)
+            if keyword in LOOPS:
+                block.loop = len(self.loop_writes)
+                self.loop_writes.append(set())
+                for path in self.seeds[block.loop] if self.seeds else ():
+                    block.writes[path] = UNREADABLE
             if keyword == "case":
-                # The first arm, inside the case's own block.
                 self.blocks.append(Block(";;", True))
             guarded = self.defining = False
 
     def close(self, openers, through):
-        """Close the blocks above the nearest block one of `openers` opened,
-        and that block too when `through` is set. With no such block open,
-        close nothing: a stray closer is a syntax error, and the call fails."""
+        """Find the nearest block that one of `openers` opened. Close every
+        block above it, and that block too when `through` is set. With no such
+        block open, close nothing: a stray closer is a syntax error."""
         index = next((i for i in range(len(self.blocks) - 1, 0, -1)
                       if self.blocks[i].keyword in openers), None)
         if index is None:
@@ -232,7 +247,7 @@ class Shell:
             for path, text in block.writes.items():
                 self.blocks[-1].writes[path] = UNREADABLE if block.conditional else text
 
-    def written(self, path):
+    def block_that_wrote(self, path):
         """The block that holds the latest write to the path, if any."""
         return next((block for block in reversed(self.blocks) if path in block.writes), None)
 
@@ -253,7 +268,7 @@ class Shell:
         path = self.path(path)
         if path is None:
             return UNREADABLE
-        block = self.written(path)
+        block = self.block_that_wrote(path)
         if block:
             return block.writes[path]
         try:
@@ -308,6 +323,9 @@ class Shell:
                 # body. A guard before a reserved word guards its block instead.
                 guarded = command.guarded and not command.keywords
                 self.blocks[-1].writes[path] = UNREADABLE if append or guarded else output
+                for block in self.blocks:
+                    if block.loop is not None:
+                        self.loop_writes[block.loop].add(path)
         return output
 
     def output(self, command, piped_from):
@@ -451,7 +469,8 @@ def tokenize(command, bodies):
 
 
 def simple_commands(tokens):
-    """Each simple command, and whether a pipe feeds it from the one before."""
+    """Each simple command in order. A block operator, such as `(`, comes as
+    a command with no words that holds it as its keyword."""
     commands, words, heredoc, piped, guarded = [], [], UNREADABLE, False, False
     for token in tokens + [";"]:
         if isinstance(token, Word):
@@ -465,18 +484,13 @@ def simple_commands(tokens):
             continue
         else:
             if words:
-                command = Command(words, heredoc)
-                command.guarded = guarded
-                commands.append((command, piped))
-            if token == ")" and not words and commands and commands[-1][0].keywords == ["("]:
+                commands.append(Command(words, heredoc, piped, guarded))
+            if token == ")" and not words and commands and commands[-1].keywords == ["("]:
                 # An empty `()` can only follow a function's name, as in `f () {`.
-                commands[-1][0].keywords = [FUNCTION]
+                commands[-1] = Command([], keywords=[FUNCTION])
             elif token in BLOCK_OPERATORS:
-                # The operator is no word, so it comes as a command of its
-                # own for its block. A guard before `(` guards the subshell.
-                command = Command([], UNREADABLE)
-                command.keywords, command.guarded = [token], guarded
-                commands.append((command, False))
+                # A guard before `(` guards the subshell.
+                commands.append(Command([], guarded=guarded, keywords=[token]))
             piped = token in PIPES and bool(words)
             # A guard covers the whole pipeline after it, as in `x && a | tee f`.
             guarded = token in GUARDS or (guarded and token in PIPES)
@@ -721,13 +735,22 @@ def posts_in(command, cwd):
     command, bodies = substitute_heredocs(command)
     command = substitute_cats(command, bodies)
     tokens, reason = tokenize(command, bodies)
-    shell, posts, piped_output = Shell(cwd, bodies), [], UNREADABLE
-    for command, piped in simple_commands(tokens):
+    commands = simple_commands(tokens)
+    # The first run finds the files each loop writes, for the second to read.
+    first = Shell(cwd, bodies)
+    follow(commands, first)
+    return follow(commands, Shell(cwd, bodies, first.loop_writes)), reason
+
+
+def follow(commands, shell):
+    """Run the commands through the shell, and return the posts they make."""
+    posts, piped_output = [], UNREADABLE
+    for command in commands:
         shell.enter(command)
-        stdin = shell.stdin(command, piped_output if piped else UNREADABLE)
+        stdin = shell.stdin(command, piped_output if command.piped else UNREADABLE)
         posts.extend(gh_posts(command, shell, stdin))
-        piped_output = shell.run(command, piped_output if piped else UNREADABLE)
-    return posts, reason
+        piped_output = shell.run(command, piped_output if command.piped else UNREADABLE)
+    return posts
 
 
 # --- Deciding ------------------------------------------------------------------

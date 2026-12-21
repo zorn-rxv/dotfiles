@@ -25,11 +25,11 @@ Specs live in GitHub issues, in the repo you are in. Never create an Asana card:
 
 Check with the user that these seams match their expectations.
 
-3. Write the issue body using the template below, and save it to a file. Its visible part is a short Problem and Solution, written for a teammate who reads nothing else. The full spec goes below them, inside a `<details>` block whose `<summary>` line is `Full spec`, so it can run as long as it needs to. When the spec serves an Asana card, the body's first line is `Asana card: <URL>`, alone.
+3. Write the issue body using the template below, and save it to a file. Its visible part is the Problem and Solution, written for a teammate who reads nothing else. Write both in full, and let `scannable` move their depth into `<details>` in step 4. The full spec goes below them, inside a `<details>` block whose `<summary>` line is `Full spec`, so it can run as long as it needs to. When the spec serves an Asana card, the body's first line is `Asana card: <URL>`, alone.
 
 4. Hand the file to `scannable` as an issue body. It fits the Problem and Solution to the issue-body budget and leaves the full spec alone, because text inside `<details>` does not count. Read its list of what it moved and cut, and restore anything it got wrong.
 
-5. Show the user the issue's title and the edited body, and publish only on their go-ahead, because the issue is shared with the team. When they edit the file before they approve, hand it to `scannable` again, and show them what it changed. The issue must say only what they approved. When the spec serves an Asana card, also show the line you will add to its Progress list.
+5. Show the user the issue's title and the edited body, and publish only on their go-ahead, because the issue is shared with the team. When they edit the file before they approve, hand it to `scannable` again, and show them what it changed. The issue must say only what they approved. When the spec serves an Asana card, also show the line you will add to its Progress list. When the card has no Progress list, say so, and show the heading and list you will add.
 
 6. Publish it from the file, rather than an inline `--body`, which loses backticks in fish, silently:
 
@@ -39,7 +39,7 @@ Check with the user that these seams match their expectations.
 
    When `scannable` reported an overage, end the command with a line `# overage: <the reason it gave>`. The budget hook then asks the user to approve the post. Without the line, the hook stops it.
 
-7. When the spec serves an Asana card, add the new issue to the card's Progress list. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item that links the issue, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body, holding that item. Change nothing else on the card.
+7. When the spec serves an Asana card, add the new issue to the card's Progress list. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item that links the issue, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body, holding that item. Change nothing else in the markup, even when it looks malformed. When `update_tasks` fails, stop and tell the user. Do not edit the rest of the body to make the call pass, because that silently changes what the client reads.
 
 8. Give the user the new issue's URL.
 
@@ -47,11 +47,11 @@ Check with the user that these seams match their expectations.
 
 ## Problem
 
-The problem in two or three sentences, from the user's perspective.
+The problem that the user is facing, from the user's perspective.
 
 ## Solution
 
-The solution in two or three sentences, from the user's perspective.
+The solution to the problem, from the user's perspective.
 
 <details>
 <summary>Full spec</summary>

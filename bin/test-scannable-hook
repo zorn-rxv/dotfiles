@@ -335,6 +335,9 @@ class ReadsWritesUnderControlFlow(HookCase):
             "after a local empty array": f"local labels=( )\n{{ {self.SHORT_WRITE}}}\n{self.POST}",
             "guard ended by a newline": f"{self.GUARD} :\n{self.SHORT_WRITE}{self.POST}",
             "guard ended by a semicolon": f"{self.GUARD} :; {self.SHORT_WRITE}{self.POST}",
+            # The next pass starts where the last pass ended, which is here.
+            "loop that returns to its directory":
+                f"{self.SHORT_WRITE}for d in a b; do cd sub; cd ..; done\n{self.POST}",
             # A guard inside the parentheses ends at the `)`.
             "guard inside a substitution": f"x=$(a || true) {self.SHORT_WRITE}{self.POST}",
             "guard inside a subshell": f"( a && b ) | {self.SHORT_WRITE}{self.POST}",

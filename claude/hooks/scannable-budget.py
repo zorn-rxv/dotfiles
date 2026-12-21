@@ -194,10 +194,10 @@ class Block:
 class LoopEffects:
     """What one pass of a loop leaves for the next pass to read: the files it
     writes, whether it writes a file the hook cannot name, and whether it
-    changes directory."""
+    ends in a directory other than the one it started in."""
 
-    def __init__(self):
-        self.paths, self.unknown_write, self.moved = set(), False, False
+    def __init__(self, start):
+        self.paths, self.unknown_write, self.moved, self.start = set(), False, False, start
 
 
 class Shell:
@@ -255,7 +255,7 @@ class Shell:
     def open_loop(self, block):
         """Number the loop, and apply what its passes leave for the next."""
         block.loop = len(self.loop_effects)
-        self.loop_effects.append(LoopEffects())
+        self.loop_effects.append(LoopEffects(self.cwd))
         if not self.seeds:
             return
         effects = self.seeds[block.loop]
@@ -279,6 +279,10 @@ class Shell:
         block = None
         while index is not None and len(self.blocks) > (index if through else index + 1):
             block = self.blocks.pop()
+            if block.loop is not None:
+                # The next pass starts where this one ended.
+                effects = self.loop_effects[block.loop]
+                effects.moved = self.cwd != effects.start
             for path, text in block.writes.items():
                 self.blocks[-1].writes[path] = UNREADABLE if block.conditional else text
         return block
@@ -338,8 +342,6 @@ class Shell:
         """Track the effects of a command on what later commands read, and
         return the text it sends to a pipe, if the hook can tell."""
         if command.name in ("cd", "pushd") and not command.outputs:
-            for effects in self.open_loops():
-                effects.moved = True
             target = command.words[1] if len(command.words) > 1 else None
             if target is None:
                 self.cwd = os.path.expanduser("~")

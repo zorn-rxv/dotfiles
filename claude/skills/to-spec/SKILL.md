@@ -15,7 +15,7 @@ Takes the current conversation and codebase understanding and produces a spec (y
 
 **Synthesize, do not interview.** Work only from what has already been settled. If the decisions are not settled yet, say so and stop — `/grill` is the tool for settling them.
 
-Specs live in GitHub issues, in the repo you are in. Never create an Asana card: only people create them, as the global Asana rule says. When the spec serves an existing card, the issue links it, and the card's Progress list links back.
+Specs live in GitHub issues, in the repo you are in. Never create an Asana card: only people create them, as the global Asana rule says. The spec serves an Asana card when the user passes the card's URL, or when the conversation names the card it delivers. Then the issue links the card, and the card's Progress list links back.
 
 ## Process
 
@@ -29,7 +29,7 @@ Check with the user that these seams match their expectations.
 
 4. Hand the file to `scannable` as an issue body. It fits the Problem and Solution to the issue-body budget and leaves the full spec alone, because text inside `<details>` does not count. Read its list of what it moved and cut, and restore anything it got wrong.
 
-5. Show the user the issue's title and the edited body, and publish only on their go-ahead, because the issues are shared with the team. When they edit the file before they approve, hand it to `scannable` again, and show them what it changed. The post must say only what they approved. When the spec serves an Asana card, also show the line you will add to its Progress list.
+5. Show the user the issue's title and the edited body, and publish only on their go-ahead, because the issue is shared with the team. When they edit the file before they approve, hand it to `scannable` again, and show them what it changed. The issue must say only what they approved. When the spec serves an Asana card, also show the line you will add to its Progress list.
 
 6. Publish it from the file, rather than an inline `--body`, which loses backticks in fish, silently:
 
@@ -39,7 +39,7 @@ Check with the user that these seams match their expectations.
 
    When `scannable` reported an overage, end the command with a line `# overage: <the reason it gave>`. The budget hook then asks the user to approve the post. Without the line, the hook stops it.
 
-7. When the spec serves an Asana card, add the new issue to the card's Progress list. Read the card's `html_notes` with `get_task`, add one list item that links the issue, and write `html_notes` back with `update_tasks`. Change nothing else on the card. When the card has no Progress list, tell the user instead of adding one, because the card is client-facing and its shape is theirs to set.
+7. When the spec serves an Asana card, add the new issue to the card's Progress list. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item that links the issue, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body, holding that item. Change nothing else on the card.
 
 8. Give the user the new issue's URL.
 
@@ -55,14 +55,6 @@ The solution in two or three sentences, from the user's perspective.
 
 <details>
 <summary>Full spec</summary>
-
-## Problem Statement
-
-The problem that the user is facing, from the user's perspective.
-
-## Solution
-
-The solution to the problem, from the user's perspective.
 
 ## User Stories
 

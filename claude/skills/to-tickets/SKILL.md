@@ -23,7 +23,7 @@ Tickets are GitHub issues in the repo you are in. Never create an Asana card: on
 
 Work from whatever is already in the conversation context. The user may pass a reference as an argument:
 
-- **A spec path**, which includes a QuestLog issue file: read the file.
+- **A spec path:** read the file. A QuestLog issue file counts as one.
 - **An Asana card URL:** read its full description and every comment, as the global Asana rule says.
 - **A GitHub issue**, as `#123`, `123`, or its URL: read its body with `gh issue view <n>`, and every comment with `gh issue view <n> --comments`. It must belong to the repo you are in, so stop when a URL names another repo.
 
@@ -70,9 +70,9 @@ Iterate until the user approves the breakdown.
 
 ### 5. Fit each body to its budget
 
-Write each approved ticket's body with the template below, and save each to its own file. Hand each file to `scannable` as an issue body. Read its list of what it moved and cut, and restore anything it got wrong.
+Write each approved ticket's body with the template below, and save each to its own file. When the source is an Asana card, each body's first line is `Asana card: <URL>`, alone. Hand each file to `scannable` as an issue body. Read its list of what it moved and cut, and restore anything it got wrong.
 
-Show the user the edited bodies, and publish only on their go-ahead, because the issues are shared with the team. When they edit a file before they approve, hand it to `scannable` again, and show them what it changed. The posts must say only what they approved.
+Show the user the edited bodies, and publish only on their go-ahead, because the issues are shared with the team. When they edit a file before they approve, hand it to `scannable` again, and show them what it changed. The issues must say only what they approved.
 
 ### 6. Publish the tickets
 
@@ -82,25 +82,21 @@ Publish the tickets in dependency order, blockers first, so each ticket can name
 gh issue create --title "<title>" --body-file <path> --parent <source> --blocked-by <numbers>
 ```
 
-- `--parent` makes the ticket a sub-issue of the source. Pass it only when the source is a GitHub issue.
+- `--parent` makes the ticket a sub-issue of the source. Pass it only when the source is a GitHub issue, as its bare number or its URL. A leading `#` starts a shell comment, which drops `--parent` and every flag after it.
 - `--blocked-by` takes the ticket's blockers as comma-separated issue numbers. Leave it out for a ticket with no blockers.
 - When `scannable` reported an overage for a body, end its command with a line `# overage: <the reason it gave>`. The budget hook then asks the user to approve the post. Without the line, the hook stops it.
 
 GitHub shows a sub-issue's parent and an issue's blockers on the issue itself, so the body does not repeat them.
 
-Read the edges back with `gh issue view <n> --json parent,blockedBy` on each new ticket, and confirm its parent and every blocker before moving on. A ticket the plan says is blocked while GitHub records no dependency looks wired and is not.
+Read the edges back with `gh issue view <n> --json parent,blockedBy` on each new ticket, and confirm its parent and every blocker before moving on. When the plan blocks a ticket but GitHub records no dependency, the ticket looks wired and is not.
 
-Give the user each new issue's number and URL, so they can place the tickets in an epic's outline.
+Give the user each new issue's number and URL.
 
 Work the **frontier**: any ticket whose blockers are all complete. For a purely linear chain that means top to bottom.
 
-Adding sub-issues is the only change to a parent issue; its body, status, and completion stay as they are.
+Adding sub-issues is the only change to a parent issue; its body and status stay as they are.
 
 <ticket-template>
-
-Asana card: <URL>
-
-(This line only when the source is an Asana card. It goes first, alone. Otherwise omit it.)
 
 ## What to build
 

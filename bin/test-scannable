@@ -167,6 +167,33 @@ class DetailsAreFree(unittest.TestCase):
         self.assertEqual(report["reading"], "1s")
 
 
+class WarnsAboutBrokenDetails(unittest.TestCase):
+    """An unclosed <details> hides every line after it, and the count agrees
+    with the reader, so the word count alone looks fine on a broken post."""
+
+    def test_an_unclosed_block_warns(self):
+        report = measure("Done.\n\n<details><summary>Evidence</summary>\n\nHidden.\n\nThe next section.\n")
+        self.assertIn("never closed", report.get("warning", ""))
+
+    def test_a_closer_with_no_opener_warns(self):
+        # A stray closer usually means the opener was cut, so text meant to
+        # be hidden is showing.
+        report = measure("Done.\n\nThe evidence.\n\n</details>\n\nMore.\n")
+        self.assertIn("no <details> to close", report.get("warning", ""))
+
+    def test_balanced_blocks_do_not_warn(self):
+        draft = ("Done.\n\n<details><summary>Outer</summary>\n\n<details><summary>Inner</summary>\n\n"
+                 "Hidden.\n\n</details>\n\n</details>\n\n<details open><summary>Shown</summary>\n\n"
+                 "Shown.\n\n</DETAILS>\n")
+        self.assertNotIn("warning", measure(draft))
+
+    def test_tags_inside_code_do_not_warn(self):
+        # A reader sees these as code, so they open and close nothing.
+        draft = ("Wrap depth in `<details>` and end it with `</details>`.\n\n"
+                 "```html\n<details>\n```\n\n~~~\n</details>\n~~~\n")
+        self.assertNotIn("warning", measure(draft))
+
+
 class EstimatesReadingTime(unittest.TestCase):
     """150 words a minute, plus a fixed cost for each picture, table, and code block."""
 

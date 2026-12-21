@@ -6,6 +6,8 @@ Usage: measure.py [path]   (reads stdin when no path is given)
 Prints one `key: value` line each for the visible word count, the estimated
 reading time, and the pictures, tables, and code blocks the reader sees. A
 budget is set in visible words, so `words` is the number an edit aims at.
+After them, it prints one `warning: ...` line for each kind of broken
+<details> markup it finds, and nothing when the markup is sound.
 
 Text inside a collapsed <details> stays hidden until the reader opens it, so
 nothing inside counts except its <summary> line, and a picture, table, or code
@@ -96,13 +98,15 @@ def mark_fences(draft):
 
 
 def drop_details(text):
-    """The text as a reader sees it before opening any <details>.
+    """The text as a reader sees it before opening any <details>, the number
+    of blocks left unclosed at the end, and the number of closers that had no
+    block to close.
 
     A collapsed block shows only its first summary, so a block nested in it,
     summary and all, is hidden with the rest. An open block shows everything.
     An unclosed collapsed block hides to the end.
     """
-    kept, start = [], 0
+    kept, start, unopened = [], 0, 0
     blocks = []  # One [is_open, summary_shown] per enclosing block, outermost first.
 
     def shown(enclosing):
@@ -117,6 +121,8 @@ def drop_details(text):
         elif tag.startswith("</details"):
             if blocks:
                 blocks.pop()
+            else:
+                unopened += 1
         elif not blocks or (shown(blocks[:-1]) and (blocks[-1][0] or not blocks[-1][1])):
             kept.append(f" {part.group(1)} ")
             if blocks:
@@ -124,7 +130,7 @@ def drop_details(text):
         start = part.end()
     if shown(blocks):
         kept.append(text[start:])
-    return "".join(kept)
+    return "".join(kept), len(blocks), unopened
 
 
 def strip_comments(text):
@@ -166,7 +172,18 @@ def count_tables(text):
 
 
 def measure(draft):
-    text = drop_details(strip_comments(ESCAPED_LT.sub(r"\1", mark_fences(draft))))
+    """The draft's visible measures, and a `warnings` list of broken markup.
+
+    GitHub renders a broken <details> without complaint, and the count agrees
+    with what it renders, so only a warning tells the editor the post is
+    broken.
+    """
+    text, unclosed, unopened = drop_details(strip_comments(ESCAPED_LT.sub(r"\1", mark_fences(draft))))
+    warnings = []
+    if unclosed:
+        warnings.append(f"{unclosed} <details> never closed, so it hides everything after it")
+    if unopened:
+        warnings.append(f"{unopened} </details> with no <details> to close, so text meant to be hidden may show")
     pictures = len(IMAGE.findall(text)) + len(IMG_TAG.findall(text))
     tables = count_tables(text)
     code_blocks = text.count(CODE_MARK)
@@ -182,7 +199,8 @@ def measure(draft):
                     + tables * SECONDS_PER_TABLE
                     + code_blocks * SECONDS_PER_CODE_BLOCK)
     return {"words": words, "reading": reading_time(seconds),
-            "pictures": pictures, "tables": tables, "code blocks": code_blocks}
+            "pictures": pictures, "tables": tables, "code blocks": code_blocks,
+            "warnings": warnings}
 
 
 def reading_time(seconds):
@@ -192,8 +210,12 @@ def reading_time(seconds):
 
 def main(argv):
     draft = open(argv[1], encoding="utf-8").read() if len(argv) > 1 else sys.stdin.read()
-    for key, value in measure(draft).items():
+    report = measure(draft)
+    warnings = report.pop("warnings")
+    for key, value in report.items():
         print(f"{key}: {value}")
+    for warning in warnings:
+        print(f"warning: {warning}")
 
 
 if __name__ == "__main__":

@@ -74,6 +74,9 @@ REDIRECT = re.compile(r"(\d*)(>>|>\||>|<)(.*)", re.DOTALL)
 
 # Words the shell reads before a command, as in `do gh …` or `if gh …`.
 RESERVED_WORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
+# A command after one of these runs in a branch that may not run, or that
+# another branch replaces.
+BRANCH_WORDS = {"then", "else", "elif"}
 
 
 class Word:
@@ -103,6 +106,7 @@ class Command:
 
     def __init__(self, words, heredoc):
         self.words, self.heredoc, self.stdin_path, self.outputs = [], heredoc, None, []
+        self.in_branch = False
         i = 0
         while i < len(words):
             word = words[i]
@@ -131,6 +135,7 @@ class Command:
         while self.words and not self.words[0].quoted and (
                 self.words[0].text in RESERVED_WORDS
                 or re.match(r"[A-Za-z_]\w*=", self.words[0].text)):
+            self.in_branch = self.in_branch or self.words[0].text in BRANCH_WORDS
             self.words = self.words[1:]
 
     @property
@@ -213,7 +218,8 @@ class Shell:
             if path is None:
                 self.unknown_write = True
             else:
-                self.written[path] = UNREADABLE if append else output
+                # A branch may not run, so the file may hold either body.
+                self.written[path] = UNREADABLE if append or command.in_branch else output
         return output
 
     def output(self, command, piped_from):

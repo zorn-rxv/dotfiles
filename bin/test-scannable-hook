@@ -183,9 +183,14 @@ class DeniesABodyItCannotRead(HookCase):
         command = ("for k in a b; do cat > b.md <<'EOF'\nA short body.\nEOF\n"
                    "gh issue create --title t --body-file b.md; done")
         self.assertIsNone(self.run_hook(command))
-        command = (f"if true; then cat > b.md <<'EOF'\n{words(201)}\nEOF\n"
-                   "gh issue create --title t --body-file b.md; fi")
-        self.assertIn("Issue body has 201", self.run_hook(command)["permissionDecisionReason"])
+
+    def test_a_file_written_in_a_branch_is_unreadable(self):
+        # A branch may not run, or another branch may write the file, so the
+        # hook cannot tell which body posts.
+        command = (f"if [ -n \"$X\" ]; then cat > b.md <<'EOF'\n{words(300)}\nEOF\n"
+                   "else cat > b.md <<'EOF'\nshort\nEOF\nfi\n"
+                   "gh issue create --title t --body-file b.md")
+        self.assertIn("cannot read", self.run_hook(command)["permissionDecisionReason"])
 
     def test_a_reserved_word_before_gh_is_skipped(self):
         for prefix in ("do", "then", "else", "!", "{", "time", "if"):

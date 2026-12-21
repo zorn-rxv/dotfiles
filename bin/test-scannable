@@ -212,6 +212,20 @@ class WarnsAboutBrokenDetails(unittest.TestCase):
                  "2. Then this:\n\n\t~~~\n\t</details>\n\t~~~\n")
         self.assertEqual(measure(draft)["warnings"], [])
 
+    def test_a_deeper_fence_inside_a_fence_closes_nothing(self):
+        # The inner closer sits four spaces in, so it is code in the outer
+        # block. Read as a closer, it would leave the outer closer to open a
+        # fence that hides the rest of the draft.
+        draft = ("```markdown\n1. step\n\n    ```bash\n    echo hi\n    ```\n```\n\n"
+                 "Ten words follow the block and every one of them counts.\n\n<details>\n")
+        report = measure(draft)
+        self.assertEqual(report["words"], "11")
+        self.assertEqual(report["warnings"], ["1 <details> never closed"])
+
+    def test_an_indented_comment_holds_its_fence_line(self):
+        draft = "1. Step one\n\n    <!-- old example:\n    ```\n    -->\n\nFive words follow the comment.\n"
+        self.assertEqual(words(draft), 7)
+
 
 class EstimatesReadingTime(unittest.TestCase):
     """150 words a minute, plus a fixed cost for each picture, table, and code block."""

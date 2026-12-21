@@ -27,7 +27,7 @@ Budgets count visible words only. Text inside `<details>` is free, except the `<
 | Discussion post | 250 |
 | Asana card, Problem and Solution | 120 |
 
-When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, a full spec, and a wayfinder post have no budget, so leave their length alone. A wayfinder post is a map, one of its issues, or a findings comment. Its body opens with the line `<!-- wayfinder -->`, so the budget hook skips its length check. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. For a card, read each `<details>` in this skill as the sections below Problem and Solution. Measure Problem and Solution alone.
+When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, a full spec, and a wayfinder post have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. For a card, read each `<details>` in this skill as the sections below Problem and Solution. Measure Problem and Solution alone.
 
 ## 1. Measure
 

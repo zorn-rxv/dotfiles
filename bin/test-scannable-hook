@@ -261,6 +261,23 @@ class ReadsEachFormOfBody(HookCase):
         command = f"cat <<'EOF' | gh pr comment 1 --body-file -\n{words(101)}\nEOF"
         self.assertEqual(self.decision(command), "deny")
 
+    def test_a_heredoc_piped_into_gh_on_the_next_line(self):
+        # The pipe carries over the line break, as it does in the shell.
+        command = f"cat <<'EOF' |\n{words(101)}\nEOF\ngh pr comment 1 --body-file -"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_a_file_piped_into_gh(self):
+        self.write("body.md", words(101))
+        self.assertEqual(self.decision("cat body.md | gh pr comment 1 --body-file -"), "deny")
+        self.assertEqual(self.decision("cat body.md |\n  gh pr comment 1 --body-file -"), "deny")
+        self.assertEqual(self.decision("cat body.md |& gh pr comment 1 --body-file -"), "deny")
+        self.assertEqual(self.decision("cat - < body.md | gh pr comment 1 --body-file -"), "deny")
+
+    def test_a_file_copied_with_cat_is_measured_as_copied(self):
+        self.write("big.md", words(101))
+        self.write("body.md", words(3))
+        self.assertEqual(self.decision("cat big.md > body.md; gh pr comment 1 --body-file body.md"), "deny")
+
     def test_a_file_redirected_to_stdin(self):
         self.write("body.md", words(101))
         self.assertEqual(self.decision("gh pr comment 1 --body-file - < body.md"), "deny")

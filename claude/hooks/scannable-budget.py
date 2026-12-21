@@ -54,7 +54,9 @@ FILE_MARK = re.compile("\x01(\\d+)\x01")
 HEREDOC = re.compile(r"<<(-)?[ \t]*(['\"]?)([A-Za-z_]\w*)\2([^\n]*)\n(.*?)\n(?(1)\t*)\3(?=\n|$)", re.DOTALL)
 CAT_SUBSTITUTION = re.compile(r"\$\(\s*(?:cat\s+|<\s*)(['\"]?)([^\s'\"()$`]+)\1\s*\)")
 HEREDOC_SUBSTITUTION = re.compile(rf"\$\(\s*cat\s*<<{PLACEHOLDER}(\d+){PLACEHOLDER}\s*\)")
-OPERATORS = ("&&", "||", ";", "|", "&", "\n", "(", ")")
+OPERATORS = ("&&", "||", ";", "|&", "|", "&", "\n", "(", ")")
+# `|&` pipes stderr too, so it feeds the next command like `|`.
+PIPES = ("|", "|&")
 OVERAGE = re.compile(r"#\s*overage:\s*(.*)", re.IGNORECASE)
 REDIRECT = re.compile(r"(\d*)(>>|>\||>|<)(.*)", re.DOTALL)
 
@@ -194,11 +196,11 @@ class Shell:
         if command.name != "cat":
             return UNREADABLE
         args = command.words[1:]
+        if not args or (len(args) == 1 and args[0].text == "-" and not args[0].dynamic):
+            return self.stdin(command, piped_from)
         if len(args) == 1:
-            return self.text(args[0])
-        if args:
-            return UNREADABLE
-        return self.stdin(command, piped_from)
+            return self.read(self.text(args[0]))
+        return UNREADABLE
 
     def stdin(self, command, piped_from):
         if command.heredoc is not UNREADABLE:
@@ -336,10 +338,15 @@ def simple_commands(tokens):
             words.append(token)
         elif isinstance(token, tuple):
             heredoc = token[1]
+        elif token == "\n" and not words:
+            # A line break straight after `|`, `&&`, or another line break
+            # ends no command, so a pipe at the end of a line still feeds
+            # the command on the next one.
+            continue
         else:
             if words:
                 commands.append((Command(words, heredoc), piped))
-            piped = token == "|" and bool(words)
+            piped = token in PIPES and bool(words)
             words, heredoc = [], UNREADABLE
     return commands
 

@@ -39,7 +39,7 @@ python3 ~/.claude/skills/scannable/scripts/measure.py <draft.md>
 
 The script decides what is visible, so take the count from its `words` line and compare that to the budget.
 
-A `warning:` line means a `<details>` block is broken. An unclosed block hides everything after it on GitHub, and the count hides it too, so the count looks fine while the post is broken. Fix the markup and measure again whenever a run prints one.
+A `warning:` line means the `<details>` markup is broken. An unclosed block hides everything after it on GitHub. The count leaves that text out too, so it looks fine while the post is broken. Fix the markup and measure again whenever a run prints one.
 
 ## 2. Edit
 
@@ -67,7 +67,7 @@ Four things stay visible whatever the count, because a reader who never opens `<
 - the reason behind a decision, usually the clause that starts "because"
 - what could break, and for whom
 
-These apply to each item in a list too, not only to prose. A list of changes, such as a release's, can hold items that change what users see or do. Before you move such a list into `<details>`, write a visible line that names those items and who they affect.
+The last of these applies to each item in a list too, not only to prose. A release's change list, for example, can hold items that change what users see or do. Before you move such a list into `<details>`, write a visible line that names those items and who they affect.
 
 When the draft cannot fit its budget without hiding one of those four, stop editing, and write one line on what the extra words carry. That line is the overage reason. It goes to the user, not into the post, because a note about length tells the reader nothing.
 
@@ -79,4 +79,4 @@ Before you report, read the original against the draft, one sentence at a time. 
 
 Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. When the draft stopped over budget, also report the overage reason, so the skill that posts it can put the reason on its `gh` command. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
 
-The edit is done when three things hold. The draft fits its budget, or you reported the overage reason. Every fact in the original is still in the draft and says what it said before. And the count you report comes from the last run of `measure.py`, which printed no warning.
+The edit is done when three things hold. The draft fits its budget, or you reported the overage reason. Every fact in the original is still in the draft and says what it said before. And the count you report comes from the last run of `measure.py`, and that run printed no warning.

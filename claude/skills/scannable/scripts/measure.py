@@ -6,7 +6,7 @@ Usage: measure.py [path]   (reads stdin when no path is given)
 Prints one `key: value` line each for the visible word count, the estimated
 reading time, and the pictures, tables, and code blocks the reader sees. A
 budget is set in visible words, so `words` is the number an edit aims at.
-After them, it prints one `warning: ...` line for each kind of broken
+After those lines, it prints one `warning: ...` line for each kind of broken
 <details> markup it finds, and nothing when the markup is sound.
 
 Text inside a collapsed <details> stays hidden until the reader opens it, so
@@ -98,9 +98,9 @@ def mark_fences(draft):
 
 
 def drop_details(text):
-    """The text as a reader sees it before opening any <details>, the number
-    of blocks left unclosed at the end, and the number of closers that had no
-    block to close.
+    """Return (visible text, unclosed blocks, closers with no block).
+
+    The visible text is what a reader sees before opening any <details>.
 
     A collapsed block shows only its first summary, so a block nested in it,
     summary and all, is hidden with the rest. An open block shows everything.
@@ -172,18 +172,13 @@ def count_tables(text):
 
 
 def measure(draft):
-    """The draft's visible measures, and a `warnings` list of broken markup.
-
-    GitHub renders a broken <details> without complaint, and the count agrees
-    with what it renders, so only a warning tells the editor the post is
-    broken.
-    """
+    """The draft's visible measures, and a `warnings` list of broken markup."""
     text, unclosed, unopened = drop_details(strip_comments(ESCAPED_LT.sub(r"\1", mark_fences(draft))))
     warnings = []
     if unclosed:
-        warnings.append(f"{unclosed} <details> never closed, so it hides everything after it")
+        warnings.append(f"{unclosed} <details> never closed")
     if unopened:
-        warnings.append(f"{unopened} </details> with no <details> to close, so text meant to be hidden may show")
+        warnings.append(f"{unopened} </details> with no <details> to close")
     pictures = len(IMAGE.findall(text)) + len(IMG_TAG.findall(text))
     tables = count_tables(text)
     code_blocks = text.count(CODE_MARK)

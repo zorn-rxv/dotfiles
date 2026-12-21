@@ -23,15 +23,19 @@ sys.path.insert(0, str(SCRIPT.parent))
 
 
 def measure(draft):
-    """The script's report on a draft passed on stdin, as a dict of strings."""
+    """The script's report on a draft passed on stdin, as a dict of strings.
+    Its `warning` lines are collected in order under `warnings`."""
     result = subprocess.run([sys.executable, str(SCRIPT)], input=draft,
                             capture_output=True, text=True)
     if result.returncode != 0:
         raise AssertionError(f"measure.py failed:\n{result.stderr}")
-    report = {}
+    report = {"warnings": []}
     for line in result.stdout.splitlines():
         key, _, value = line.partition(": ")
-        report[key] = value
+        if key == "warning":
+            report["warnings"].append(value)
+        else:
+            report[key] = value
     return report
 
 
@@ -168,30 +172,38 @@ class DetailsAreFree(unittest.TestCase):
 
 
 class WarnsAboutBrokenDetails(unittest.TestCase):
-    """An unclosed <details> hides every line after it, and the count agrees
-    with the reader, so the word count alone looks fine on a broken post."""
+    """An unclosed <details> hides every line after it. The count leaves those
+    lines out too, so it looks fine on a broken post."""
 
     def test_an_unclosed_block_warns(self):
         report = measure("Done.\n\n<details><summary>Evidence</summary>\n\nHidden.\n\nThe next section.\n")
-        self.assertIn("never closed", report.get("warning", ""))
+        self.assertEqual(report["warnings"], ["1 <details> never closed"])
+
+    def test_an_unclosed_open_block_warns(self):
+        report = measure("Done.\n\n<details open><summary>Shown</summary>\n\nShown too.\n")
+        self.assertEqual(report["warnings"], ["1 <details> never closed"])
 
     def test_a_closer_with_no_opener_warns(self):
-        # A stray closer usually means the opener was cut, so text meant to
-        # be hidden is showing.
         report = measure("Done.\n\nThe evidence.\n\n</details>\n\nMore.\n")
-        self.assertIn("no <details> to close", report.get("warning", ""))
+        self.assertEqual(report["warnings"], ["1 </details> with no <details> to close"])
+
+    def test_each_kind_is_counted_once(self):
+        draft = ("</details>\n\nDone.\n\n</details>\n\n<details><summary>Outer</summary>\n\n"
+                 "<details><summary>Inner</summary>\n\nHidden.\n")
+        self.assertEqual(measure(draft)["warnings"],
+                         ["2 <details> never closed", "2 </details> with no <details> to close"])
 
     def test_balanced_blocks_do_not_warn(self):
         draft = ("Done.\n\n<details><summary>Outer</summary>\n\n<details><summary>Inner</summary>\n\n"
                  "Hidden.\n\n</details>\n\n</details>\n\n<details open><summary>Shown</summary>\n\n"
                  "Shown.\n\n</DETAILS>\n")
-        self.assertNotIn("warning", measure(draft))
+        self.assertEqual(measure(draft)["warnings"], [])
 
     def test_tags_inside_code_do_not_warn(self):
         # A reader sees these as code, so they open and close nothing.
         draft = ("Wrap depth in `<details>` and end it with `</details>`.\n\n"
                  "```html\n<details>\n```\n\n~~~\n</details>\n~~~\n")
-        self.assertNotIn("warning", measure(draft))
+        self.assertEqual(measure(draft)["warnings"], [])
 
 
 class EstimatesReadingTime(unittest.TestCase):

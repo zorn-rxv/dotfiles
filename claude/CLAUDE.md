@@ -33,13 +33,15 @@ A card's identity is its URL; its GID is the last number in that URL. Read a car
 
 Each repo's board:
 
-| Repo | Board | New cards go in |
-| --- | --- | --- |
-| `verify-doctor` | [Verify.Doctor Development Board](https://app.asana.com/1/1206675003684155/project/1214048842830262), project GID `1214048842830262` | the Backlog section, GID `1214045680265170` |
+| Repo | Board |
+| --- | --- |
+| `verify-doctor` | [Verify.Doctor Development Board](https://app.asana.com/1/1206675003684155/project/1214048842830262), project GID `1214048842830262` |
 
-When a repo is not listed, ask me which board to use before you create anything.
+When a repo is not listed, ask me which board to use.
 
-Write a new card's body in `html_notes`, so its headings and lists render. Leave its custom fields, such as Priority and Status, for the team to set during triage. Leave an existing card's status, section, and assignee as they are unless I ask. The board is shared, and those fields are how the team reads where work stands.
+Never create an Asana card. Only people create them, because a new card starts other workflows on a board the client reads, and a bogus card confuses the team. When work needs a card that does not exist yet, tell me. zorn-rxv/dotfiles ADR 0009 records the decision.
+
+You may update an existing card. Write its body in `html_notes`, so its headings and lists render. Leave its custom fields, such as Priority and Status, and its section and assignee as they are unless I ask. The board is shared, and those fields are how the team reads where work stands.
 
 ## QuestLog
 

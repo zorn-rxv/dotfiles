@@ -1,6 +1,6 @@
 ---
 name: to-tickets
-description: Break a plan, spec, or conversation into tracer-bullet tickets that declare what blocks them, published as Asana cards.
+description: Break a plan, spec, or conversation into tracer-bullet tickets that declare what blocks them, published as GitHub issues.
 disable-model-invocation: true
 license: MIT
 metadata:
@@ -15,13 +15,19 @@ metadata:
 
 Break a plan, spec, or conversation into a set of **tickets** — tracer-bullet vertical slices, each declaring the tickets that **block** it.
 
-Tickets are Asana cards on the repo's board. The global Asana rule names the board and the section new cards go in.
+Tickets are GitHub issues in the repo you are in. Never create an Asana card: only people create them, as the global Asana rule says.
 
 ## Process
 
 ### 1. Gather context
 
-Work from whatever is already in the conversation context. If the user passes a reference (a spec path, or an Asana card URL) as an argument, fetch it and read its full description and every comment, as the global Asana rule says.
+Work from whatever is already in the conversation context. The user may pass a reference as an argument:
+
+- **A spec path**, which includes a QuestLog issue file: read the file.
+- **An Asana card URL:** read its full description and every comment, as the global Asana rule says.
+- **A GitHub issue**, as `#123`, `123`, or its URL: read its body with `gh issue view <n>`, and every comment with `gh issue view <n> --comments`. It must belong to the repo you are in, so stop when a URL names another repo.
+
+Decisions get made in comment threads, and a read of the description alone misses them.
 
 ### 2. Explore the codebase (optional)
 
@@ -62,25 +68,39 @@ Ask the user:
 
 Iterate until the user approves the breakdown.
 
-### 5. Publish the tickets
+### 5. Fit each body to its budget
 
-Publish the approved tickets with `create_tasks`, in dependency order — blockers first, so each ticket's **Blocked by** section can link cards that already exist. When the source is an Asana card, create each ticket as a subtask of it by setting `parent`. Otherwise create them in the project and section the global Asana rule names.
+Write each approved ticket's body with the template below, and save each to its own file. Hand each file to `scannable` as an issue body. Read its list of what it moved and cut, and restore anything it got wrong.
 
-Then record each ticket's blockers as Asana dependencies: `update_tasks` with `add_dependencies` on each blocked ticket, listing its blockers' GIDs. The body's **Blocked by** section mirrors them, so they stay readable without opening the dependency panel.
+Show the user the edited bodies, and publish only on their go-ahead, because the issues are shared with the team. When they edit a file before they approve, hand it to `scannable` again, and show them what it changed. The posts must say only what they approved.
 
-Read the edges back with `get_task` on each blocked ticket and confirm its `dependencies` before moving on. A ticket whose body says "Blocked by" while Asana records no dependency looks wired and is not.
+### 6. Publish the tickets
 
-Give the user each new card's URL.
+Publish the tickets in dependency order, blockers first, so each ticket can name blockers that already exist. Publish from the file, rather than an inline `--body`, which loses backticks in fish, silently:
+
+```
+gh issue create --title "<title>" --body-file <path> --parent <source> --blocked-by <numbers>
+```
+
+- `--parent` makes the ticket a sub-issue of the source. Pass it only when the source is a GitHub issue.
+- `--blocked-by` takes the ticket's blockers as comma-separated issue numbers. Leave it out for a ticket with no blockers.
+- When `scannable` reported an overage for a body, end its command with a line `# overage: <the reason it gave>`. The budget hook then asks the user to approve the post. Without the line, the hook stops it.
+
+GitHub shows a sub-issue's parent and an issue's blockers on the issue itself, so the body does not repeat them.
+
+Read the edges back with `gh issue view <n> --json parent,blockedBy` on each new ticket, and confirm its parent and every blocker before moving on. A ticket the plan says is blocked while GitHub records no dependency looks wired and is not.
+
+Give the user each new issue's number and URL, so they can place the tickets in an epic's outline.
 
 Work the **frontier**: any ticket whose blockers are all complete. For a purely linear chain that means top to bottom.
 
-Adding subtasks is the only change to a parent card; its description, status, and completion stay as they are.
+Adding sub-issues is the only change to a parent issue; its body, status, and completion stay as they are.
 
 <ticket-template>
 
-## Parent
+Asana card: <URL>
 
-A link to the parent card (if the source was an existing card, otherwise omit this section).
+(This line only when the source is an Asana card. It goes first, alone. Otherwise omit it.)
 
 ## What to build
 
@@ -90,10 +110,6 @@ The end-to-end behavior this ticket makes work, from the user's perspective — 
 
 - [ ] Criterion 1
 - [ ] Criterion 2
-
-## Blocked by
-
-- A link to each blocking card, or "None — can start immediately".
 
 </ticket-template>
 

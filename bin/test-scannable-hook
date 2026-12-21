@@ -299,6 +299,24 @@ class ReadsWritesUnderControlFlow(HookCase):
             with self.subTest(definition=definition):
                 self.assert_unreadable(f"{definition} {self.SHORT_WRITE}}}\n{self.POST}")
 
+    def test_a_function_defined_after_a_reserved_word_is_still_a_function(self):
+        self.assert_unreadable(f"{self.IF}; then f() {{ {self.SHORT_WRITE}}}\n{self.POST}; fi")
+
+    def test_a_read_in_a_loop_sees_a_later_write_it_cannot_follow(self):
+        # A write through a variable, or a `cd`, on one pass changes what the
+        # next pass reads.
+        self.write("s.md", words(3))
+        (self.dir / "sub").mkdir()
+        self.write("sub/s.md", words(400))
+        post = "gh issue create --title t --body-file s.md"
+        shapes = {
+            "variable write": f"for f in s.md; do {post}; cat > \"$f\" <<'EOF'\n{words(400)}\nEOF\ndone",
+            "cd": f"for d in a b; do {post}; cd sub; done",
+        }
+        for shape, command in shapes.items():
+            with self.subTest(shape=shape):
+                self.assert_unreadable(command)
+
     def test_a_write_is_measured_as_written_where_it_surely_ran(self):
         shapes = {
             # #137's incident used this shape.
@@ -317,6 +335,9 @@ class ReadsWritesUnderControlFlow(HookCase):
             "after a local empty array": f"local labels=( )\n{{ {self.SHORT_WRITE}}}\n{self.POST}",
             "guard ended by a newline": f"{self.GUARD} :\n{self.SHORT_WRITE}{self.POST}",
             "guard ended by a semicolon": f"{self.GUARD} :; {self.SHORT_WRITE}{self.POST}",
+            # A guard inside the parentheses ends at the `)`.
+            "guard inside a substitution": f"x=$(a || true) {self.SHORT_WRITE}{self.POST}",
+            "guard inside a subshell": f"( a && b ) | {self.SHORT_WRITE}{self.POST}",
         }
         for shape, command in shapes.items():
             with self.subTest(shape=shape):

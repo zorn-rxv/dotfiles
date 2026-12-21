@@ -18,6 +18,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "claude/skills/scannable/scripts/measure.py"
+SKILL = REPO_ROOT / "claude/skills/scannable/SKILL.md"
+sys.path.insert(0, str(SCRIPT.parent))
 
 
 def measure(draft):
@@ -207,6 +209,22 @@ class ReadsADraftFile(unittest.TestCase):
         finally:
             Path(draft.name).unlink()
         self.assertIn("words: 3\n", result.stdout)
+
+
+class BudgetsMatchTheSkill(unittest.TestCase):
+    """The skill states each budget in a table, and the PreToolUse hook reads
+    them from budgets.py. A number changed in only one place lets a post
+    through, or stops it, at a length the skill never asked for."""
+
+    def test_budgets_py_matches_the_skill_table(self):
+        from budgets import BUDGETS
+        section = SKILL.read_text(encoding="utf-8").split("## Budgets", 1)[1].split("\n## ", 1)[0]
+        table = {}
+        for line in section.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) == 2 and cells[1].isdigit():
+                table[cells[0]] = int(cells[1])
+        self.assertEqual(table, BUDGETS)
 
 
 if __name__ == "__main__":

@@ -72,7 +72,7 @@ Iterate until the user approves the breakdown.
 
 Write each approved ticket's body with the template below, and save each to its own file. When the source is an Asana card, each body's first line is `Asana card: <URL>`, alone. Hand each file to `scannable` as an issue body. Read its list of what it moved and cut, and restore anything it got wrong.
 
-Show the user the edited bodies, and publish only on their go-ahead, because the issues are shared with the team. When they edit a file before they approve, hand it to `scannable` again, and show them what it changed. The issues must say only what they approved.
+Show the user the edited bodies, and publish only on their go-ahead, because the issues are shared with the team. When they edit a file before they approve, hand it to `scannable` again, and show them what it changed. The issues must say only what they approved. When the source is an Asana card, also show the lines you will add to its Progress list.
 
 ### 6. Publish the tickets
 
@@ -90,7 +90,7 @@ GitHub shows a sub-issue's parent and an issue's blockers on the issue itself, s
 
 Read the edges back with `gh issue view <n> --json parent,blockedBy` on each new ticket, and confirm its parent and every blocker before moving on. When the plan blocks a ticket but GitHub records no dependency, the ticket looks wired and is not.
 
-When the source is an Asana card, add each new issue to the card's Progress list, so the card shows how it is delivered. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item per issue that links it, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body. Change nothing else on the card. Show the user these lines with the bodies in step 5, before you publish.
+When the source is an Asana card, add each new issue to the card's Progress list, so the card shows how it is delivered. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item per issue that links it, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body. Change nothing else on the card.
 
 Give the user each new issue's number and URL.
 

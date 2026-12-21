@@ -42,7 +42,7 @@ Each skill is a directory with a `SKILL.md` and optional `scripts/` and `referen
 - Python under `scripts/` must compile.
 - Skill prose must use US spellings.
 
-A skill forked from upstream records its origin in `metadata` frontmatter (`forked-from`, `forked-skill`, `forked-on`, and `upstream-copyright`). These skills track work in Asana cards, QuestLog issues, and GitHub issues. Work is moving from QuestLog to GitHub issues in batches. `implement`, `dispatch`, and `pull-request` accept all three, and `wayfinder` and `to-tickets` do not yet. Run `bin/link` after adding a skill. It reports a link left behind by a renamed skill but does not delete it.
+A skill forked from upstream records its origin in `metadata` frontmatter (`forked-from`, `forked-skill`, `forked-on`, and `upstream-copyright`). These skills track work in Asana cards, QuestLog issues, and GitHub issues. Work is moving from QuestLog to GitHub issues in batches. `implement`, `dispatch`, `pull-request`, and `to-tickets` accept all three, and `wayfinder` does not yet. `to-spec` and `to-tickets` publish GitHub issues, because only people create Asana cards (ADR 0009). Run `bin/link` after adding a skill. It reports a link left behind by a renamed skill but does not delete it.
 
 Before a pull request opens, review every changed skill, and every changed document that agents read such as `claude/CLAUDE.md`, with `writing-skills`. It catches what `bin/check-skills` cannot: a skill that loads but runs unpredictably.
 

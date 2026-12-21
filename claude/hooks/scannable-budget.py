@@ -670,8 +670,8 @@ def budget_stops(posts):
 
 def describe(found):
     return "; ".join(
-        f"the hook cannot read this {kind}'s body, so cannot check it against its budget "
-        f"of {budget}" if count is UNREADABLE
+        f"the hook cannot read this {kind}, so cannot check it against its budget of "
+        f"{budget}" if count is UNREADABLE
         else f"this {kind} has {count} visible words, over its budget of {budget}"
         for kind, count, budget in found)
 

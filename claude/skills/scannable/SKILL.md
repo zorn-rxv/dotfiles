@@ -27,7 +27,7 @@ Budgets count visible words only. Text inside `<details>` is free, except the `<
 | Discussion post | 250 |
 | Asana card, Problem and Solution | 120 |
 
-When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, and a full spec have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. For a card, read each `<details>` in this skill as the sections below Problem and Solution. Measure Problem and Solution alone.
+When no row fits a post for a teammate, use the closest kind, and say which one you used. A chat reply to the user, research written for other agents, a full spec, and a wayfinder post have no budget, so leave their length alone. Asana renders no `<details>`, so the card's budget covers its Problem and Solution sections, and depth goes in the sections below them. For a card, read each `<details>` in this skill as the sections below Problem and Solution. Measure Problem and Solution alone.
 
 ## 1. Measure
 
@@ -39,7 +39,7 @@ python3 ~/.claude/skills/scannable/scripts/measure.py <draft.md>
 
 The script decides what is visible, so take the count from its `words` line and compare that to the budget.
 
-A `warning:` line means the `<details>` markup is broken. An unclosed block hides everything after it on GitHub. The count leaves that text out too, so it looks fine while the post is broken. Fix the markup and measure again whenever a run prints one.
+A `warning:` line means the `<details>` markup is broken. An unclosed block hides everything after it on GitHub. The count leaves that text out too, so it looks fine while the post is broken. Fix the markup and measure again whenever a run prints one. The budget hook stops a `gh` post with broken markup, and no overage reason lets it through.
 
 ## 2. Edit
 
@@ -71,7 +71,7 @@ All four apply inside a list too: keep each item that carries one visible, or st
 
 When the draft cannot fit its budget without hiding one of those four, stop editing, and write one line on what the extra words carry. That line is the overage reason. It goes to the user, not into the post, because a note about length tells the reader nothing.
 
-A post made with `gh` gets its approval from a hook. The hook stops any `gh` post over its budget. End the `gh` command with a line `# overage: <the overage reason>`, and the hook shows the user a permission prompt with the count, the budget, and that line. A shell comment never reaches the post. Do not also ask in chat, because the prompt is the approval. For any other post, ask the user to approve the overage, with the count, the budget, and the overage reason.
+A post made with `gh` gets its approval from a hook. The hook stops any `gh` post over its budget, and any `gh` post whose body it cannot read, such as a body file named through a shell variable. Name the body file by a literal path, so the hook can measure it. End the `gh` command with a line `# overage: <the overage reason>`, and the hook shows the user a permission prompt with the count, the budget, and that line. A body the hook cannot read takes the same line, and its prompt shows no count. A shell comment never reaches the post. Do not also ask in chat, because the prompt is the approval. For any other post, ask the user to approve the overage, with the count, the budget, and the overage reason.
 
 ## 3. Report
 

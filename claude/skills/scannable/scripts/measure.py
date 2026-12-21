@@ -41,13 +41,16 @@ LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 TAG = re.compile(r"</?[A-Za-z][^>]*>")
 # A line that starts an HTML comment block. The block runs to the line that
 # holds `-->`, and no fence opens inside it.
-COMMENT_BLOCK = re.compile(r" {0,3}<!--")
-# A fence opens with three or more backticks or tildes, indented at most three
-# spaces, and closes with a run of the same character at least as long. Only
-# fenced code counts as code: GitHub posts rarely indent code four spaces, and
-# an indented list paragraph would look the same.
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,})\s*")
+COMMENT_BLOCK = re.compile(r"[ \t]*<!--")
+# A fence opens with three or more backticks or tildes, and closes with a run
+# of the same character at least as long. It may open at any indent, because a
+# fence nested in a list item is indented four spaces or more. A closer sits
+# within three spaces of its opener's indent, so a deeper closer is code inside
+# the block. Only fenced
+# code counts as code: GitHub posts rarely indent code four spaces, and an
+# indented list paragraph would look the same.
+FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+FENCE_CLOSE = re.compile(r"[ \t]*(`{3,}|~{3,})\s*")
 # Each fenced block becomes this line. The block is counted only after
 # drop_details runs, so a block inside <details> adds nothing.
 CODE_MARK = "\x00"
@@ -76,7 +79,7 @@ def mark_fences(draft):
     not a fence. Lines inside an HTML comment block stay as they are, for
     strip_comments to remove.
     """
-    lines, fence, in_comment = [], None, False
+    lines, fence, indent, in_comment = [], None, 0, False
     for line in draft.splitlines():
         if in_comment:
             in_comment = "-->" not in line
@@ -85,6 +88,7 @@ def mark_fences(draft):
             opener = FENCE.match(line)
             if opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
                 fence = opener.group(1)
+                indent = len(line[:opener.start(1)].expandtabs(4))
                 lines.append(CODE_MARK)
             else:
                 comment = COMMENT_BLOCK.match(line)
@@ -92,7 +96,8 @@ def mark_fences(draft):
                 lines.append(line)
         else:
             closer = FENCE_CLOSE.fullmatch(line)
-            if closer and closer.group(1)[0] == fence[0] and len(closer.group(1)) >= len(fence):
+            if (closer and closer.group(1)[0] == fence[0] and len(closer.group(1)) >= len(fence)
+                    and len(line[:closer.start(1)].expandtabs(4)) <= indent + 3):
                 fence = None
     return "\n".join(lines)
 

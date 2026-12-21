@@ -42,12 +42,13 @@ TAG = re.compile(r"</?[A-Za-z][^>]*>")
 # A line that starts an HTML comment block. The block runs to the line that
 # holds `-->`, and no fence opens inside it.
 COMMENT_BLOCK = re.compile(r" {0,3}<!--")
-# A fence opens with three or more backticks or tildes, indented at most three
-# spaces, and closes with a run of the same character at least as long. Only
-# fenced code counts as code: GitHub posts rarely indent code four spaces, and
-# an indented list paragraph would look the same.
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,})\s*")
+# A fence opens with three or more backticks or tildes, and closes with a run
+# of the same character at least as long. It may sit at any indent, because a
+# fence nested in a list item is indented four spaces or more. Only fenced
+# code counts as code: GitHub posts rarely indent code four spaces, and an
+# indented list paragraph would look the same.
+FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+FENCE_CLOSE = re.compile(r"[ \t]*(`{3,}|~{3,})\s*")
 # Each fenced block becomes this line. The block is counted only after
 # drop_details runs, so a block inside <details> adds nothing.
 CODE_MARK = "\x00"

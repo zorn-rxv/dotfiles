@@ -205,6 +205,13 @@ class WarnsAboutBrokenDetails(unittest.TestCase):
                  "```html\n<details>\n```\n\n~~~\n</details>\n~~~\n")
         self.assertEqual(measure(draft)["warnings"], [])
 
+    def test_tags_inside_a_fence_nested_in_a_list_do_not_warn(self):
+        # A list item indents its fence four or more spaces. GitHub still
+        # renders it as code, so its tags open and close nothing.
+        draft = ("1. Add this:\n\n    ```html\n    <details>\n    ```\n\n"
+                 "2. Then this:\n\n\t~~~\n\t</details>\n\t~~~\n")
+        self.assertEqual(measure(draft)["warnings"], [])
+
 
 class EstimatesReadingTime(unittest.TestCase):
     """150 words a minute, plus a fixed cost for each picture, table, and code block."""

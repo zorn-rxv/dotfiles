@@ -177,6 +177,16 @@ class DeniesABodyItCannotRead(HookCase):
         command = 'for k in a b; do gh issue create --title "$k" --body-file $D/$k.md; done'
         self.assertEqual(self.decision(command), "deny")
 
+    def test_a_file_written_inside_a_loop_is_measured_as_written(self):
+        # A `cat` after `do` writes the file the hook reads next, as one
+        # outside a loop does.
+        command = ("for k in a b; do cat > b.md <<'EOF'\nA short body.\nEOF\n"
+                   "gh issue create --title t --body-file b.md; done")
+        self.assertIsNone(self.run_hook(command))
+        command = (f"if true; then cat > b.md <<'EOF'\n{words(201)}\nEOF\n"
+                   "gh issue create --title t --body-file b.md; fi")
+        self.assertIn("Issue body has 201", self.run_hook(command)["permissionDecisionReason"])
+
     def test_a_reserved_word_before_gh_is_skipped(self):
         for prefix in ("do", "then", "else", "!", "{", "time", "if"):
             with self.subTest(prefix=prefix):
@@ -529,6 +539,10 @@ class ReadsGhApiPosts(HookCase):
         self.assertIn("Thread reply", self.run_hook(command)["permissionDecisionReason"])
         self.assertIsNone(self.run_hook(f"gh api repos/o/r/issues/$N/comments -f body='{words(100)}'"))
 
+    def test_a_variable_that_holds_owner_and_repo(self):
+        command = f"gh api repos/$REPO/issues/$N/comments -f body='{words(101)}'"
+        self.assertIn("Issue or PR comment", self.run_hook(command)["permissionDecisionReason"])
+
     def test_an_endpoint_that_is_all_variable_passes(self):
         # It could name any endpoint, including one that only reads.
         self.assertIsNone(self.run_hook(f'gh api "$EP" -f body=\'{words(500)}\''))
@@ -537,6 +551,11 @@ class ReadsGhApiPosts(HookCase):
         # The payload may hold a body, so it fails closed like a body flag.
         self.assertEqual(self.decision('gh api repos/o/r/issues/3/comments --input "$F"'), "deny")
         self.assertEqual(self.decision("gh api repos/o/r/issues/3/comments --input nowhere.json"), "deny")
+
+    def test_an_input_with_a_null_body_passes(self):
+        # An approval sends no body text, so there is nothing to measure.
+        path = self.write("review.json", json.dumps({"event": "APPROVE", "body": None}))
+        self.assertIsNone(self.run_hook(f"gh api repos/o/r/pulls/3/reviews --input {path.name}"))
 
     def test_an_input_that_is_not_a_body_passes_unmeasured(self):
         for name, text in [("bad.json", "{not json " + words(500)),

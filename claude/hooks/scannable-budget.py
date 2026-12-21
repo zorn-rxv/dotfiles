@@ -30,6 +30,7 @@ When the hook hits a bug, it exits non-zero. Claude Code reports that without
 blocking the call, so a broken hook never stops a post.
 """
 
+import itertools
 import json
 import os
 import re
@@ -69,6 +70,10 @@ OPERATORS = ("&&", "||", ";", "|&", "|", "&", "\n", "(", ")")
 PIPES = ("|", "|&")
 OVERAGE = re.compile(r"#\s*overage:\s*(.*)", re.IGNORECASE)
 REDIRECT = re.compile(r"(\d*)(>>|>\||>|<)(.*)", re.DOTALL)
+
+
+# Words the shell reads before a command, as in `do gh …` or `if gh …`.
+RESERVED_WORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
 
 
 class Word:
@@ -120,6 +125,13 @@ class Command:
             else:
                 self.outputs.append((target_word, redirect.group(2) == ">>"))
             i += 1
+        # Leading assignments, such as GH_REPO=x, set the environment only.
+        # Skip a reserved word too, such as a loop's `do`. Then the `cat` in
+        # `do cat > b.md` and the gh in `do gh …` read as the command.
+        while self.words and not self.words[0].quoted and (
+                self.words[0].text in RESERVED_WORDS
+                or re.match(r"[A-Za-z_]\w*=", self.words[0].text)):
+            self.words = self.words[1:]
 
     @property
     def name(self):
@@ -380,10 +392,6 @@ SUBCOMMAND_KINDS = {
 }
 
 
-# Words the shell reads before a command, as in `do gh …` or `if gh …`.
-RESERVED_WORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
-
-
 def flag_value(args, i, long_name, short_name):
     """The value of the flag at args[i], and how many args it used, or None
     when args[i] is not that flag."""
@@ -490,17 +498,17 @@ def api_posts(args, shell, stdin):
             i += step
             continue
         if endpoint is None and not text.startswith("-"):
-            endpoint = endpoint_text(args[i], shell)
+            endpoint = endpoint_paths(args[i], shell)
         i += 1
     if not endpoint:
         return []
     method = method or ("POST" if fields or payload else "GET")
     if method in ("GET", "HEAD", "DELETE"):
         return []
-    path = endpoint.lstrip("/").split("?", 1)[0]
-    if path == "graphql":
+    if "graphql" in endpoint:
         return graphql_posts(fields)
-    kind = next((kind for pattern, kind in ENDPOINT_KINDS if pattern.fullmatch(path)), None)
+    kind = next((kind for path in endpoint for pattern, kind in ENDPOINT_KINDS
+                 if pattern.fullmatch(path)), None)
     if kind is None:
         return []
     if kind == "Inline review comment" and "in_reply_to" in fields:
@@ -517,17 +525,23 @@ def api_posts(args, shell, stdin):
 VARIABLE = re.compile(r"\$(?:\w+|\{\w+\})")
 
 
-def endpoint_text(word, shell):
-    """The endpoint, with each variable read as one path segment. An agent
-    looping over issues puts the number in a variable, and the kind of post
-    still shows in the rest of the path. An endpoint that is all variable
-    could name any endpoint, so it stays UNREADABLE."""
+def endpoint_paths(word, shell):
+    """The paths the endpoint could be, each without its query string.
+
+    An agent looping over issues puts the number in a variable, and the kind
+    of post still shows in the rest of the path. A variable stands for one
+    segment, or two for an `owner/name` repo. An endpoint that is all variable
+    could name any endpoint, so it gives no path."""
     if not word.dynamic:
-        return shell.text(word)
-    text = VARIABLE.sub("1", word.text)
-    if "$" in text or "`" in text or not VARIABLE.sub("", word.text).strip("/"):
-        return UNREADABLE
-    return text
+        texts = [shell.text(word)]
+    else:
+        literals = VARIABLE.split(word.text)
+        if any("$" in part or "`" in part for part in literals) or not "".join(literals).strip("/"):
+            return []
+        texts = []
+        for fills in itertools.product(("1", "1/1"), repeat=len(literals) - 1):
+            texts.append(literals[0] + "".join(f + part for f, part in zip(fills, literals[1:])))
+    return [text.lstrip("/").split("?", 1)[0] for text in texts if text is not UNREADABLE]
 
 
 def read_payload(text):
@@ -542,6 +556,10 @@ def read_payload(text):
         return {}
     if not isinstance(payload, dict) or not isinstance(payload.get("body"), (str, type(None))):
         return {}
+    # A null body, as in an approval, sends no text. UNREADABLE is also None,
+    # so a null left in place would read as a body the hook cannot read.
+    if payload.get("body") is None:
+        payload.pop("body", None)
     return payload
 
 
@@ -577,12 +595,6 @@ def gh_posts(command, shell, stdin):
     """The (kind, body) pairs a `gh` command would post. A body is
     UNREADABLE when the hook cannot tell what it would say."""
     words = command.words
-    # Leading assignments, such as GH_REPO=x, set the environment only. Skip
-    # a reserved word too, such as a loop's `do`. Then `for … do gh …` reads
-    # as a gh command.
-    while words and not words[0].quoted and (
-            words[0].text in RESERVED_WORDS or re.match(r"[A-Za-z_]\w*=", words[0].text)):
-        words = words[1:]
     if not words or Path(words[0].text).name != "gh":
         return []
     args = words[1:]

@@ -46,24 +46,166 @@ UNREADABLE = None
 # Stands in for text the shell would substitute: a heredoc's body, or the
 # contents of `$(cat file)`. It cannot occur in a real command.
 PLACEHOLDER = "\x00"
-HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.DOTALL)
+# Marks where a word holds a file's contents. The file is read only when the
+# word is used, because an earlier command in the call may write it or `cd`.
+FILE_MARK = re.compile("\x01(\\d+)\x01")
+# Bash ends a heredoc only at a line that is exactly its delimiter. `<<-`
+# also strips leading tabs, so only that form allows them.
+HEREDOC = re.compile(r"<<(-)?[ \t]*(['\"]?)([A-Za-z_]\w*)\2([^\n]*)\n(.*?)\n(?(1)\t*)\3(?=\n|$)", re.DOTALL)
 CAT_SUBSTITUTION = re.compile(r"\$\(\s*(?:cat\s+|<\s*)(['\"]?)([^\s'\"()$`]+)\1\s*\)")
 HEREDOC_SUBSTITUTION = re.compile(rf"\$\(\s*cat\s*<<{PLACEHOLDER}(\d+){PLACEHOLDER}\s*\)")
 OPERATORS = ("&&", "||", ";", "|", "&", "\n", "(", ")")
 OVERAGE = re.compile(r"#\s*overage:\s*(.*)", re.IGNORECASE)
+REDIRECT = re.compile(r"(\d*)(>>|>\||>|<)(.*)", re.DOTALL)
 
 
 class Word:
     """One shell word. `dynamic` is set when the shell would expand part of
-    it, such as `$VAR`, so its text here is not what the command sends."""
+    it, such as `$VAR`, so its text here is not what the command sends.
+    `quoted` is set when it starts with a quote, so `">"` is no redirect."""
 
     def __init__(self):
-        self.text, self.dynamic, self.started = "", False, False
+        self.text, self.dynamic, self.started, self.quoted = "", False, False, False
 
     def add(self, text, dynamic=False):
         self.text += text
         self.dynamic = self.dynamic or dynamic
         self.started = True
+
+
+class FileRef:
+    """A `$(cat file)`, read when its word is used."""
+
+    def __init__(self, path):
+        self.path = path
+
+
+class Command:
+    """One simple command: its words, the file it reads stdin from, the
+    heredoc on its stdin, and the files its output goes to."""
+
+    def __init__(self, words, heredoc):
+        self.words, self.heredoc, self.stdin_path, self.outputs = [], heredoc, None, []
+        i = 0
+        while i < len(words):
+            word = words[i]
+            redirect = None if word.quoted or word.dynamic else REDIRECT.fullmatch(word.text)
+            if not redirect or redirect.group(3).startswith("&"):
+                self.words.append(word)
+                i += 1
+                continue
+            target = redirect.group(3)
+            if target:
+                target_word = Word()
+                target_word.add(target)
+            elif i + 1 < len(words):
+                target_word = words[i + 1]
+                i += 1
+            else:
+                break
+            if redirect.group(2) == "<":
+                self.stdin_path = target_word
+            else:
+                self.outputs.append((target_word, redirect.group(2) == ">>"))
+            i += 1
+
+    @property
+    def name(self):
+        return Path(self.words[0].text).name if self.words else ""
+
+
+class Shell:
+    """What the hook knows of the shell as the call runs, one command at a
+    time: the directory it is in, and the files earlier commands wrote."""
+
+    def __init__(self, cwd, bodies):
+        self.cwd, self.bodies, self.written = cwd, bodies, {}
+        self.unknown_write = False
+
+    def path(self, path):
+        """The absolute path, or None when the shell's directory is unknown."""
+        path = os.path.expanduser(path)
+        if not os.path.isabs(path):
+            if self.cwd is None:
+                return None
+            path = os.path.join(self.cwd, path)
+        return os.path.normpath(path)
+
+    def read(self, path):
+        """A file's text as the command would see it. A file an earlier command
+        wrote holds what that command wrote, not what is on disk now."""
+        if path is UNREADABLE or self.unknown_write:
+            return UNREADABLE
+        path = self.path(path)
+        if path is None:
+            return UNREADABLE
+        if path in self.written:
+            return self.written[path]
+        try:
+            return Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return UNREADABLE
+
+    def text(self, word):
+        """The word's text with any file read in, or UNREADABLE when the shell
+        would expand part of it."""
+        return UNREADABLE if word.dynamic else self.resolve(word.text)
+
+    def resolve(self, text):
+        """Text with each file mark replaced by the file's contents."""
+        unreadable = False
+
+        def read(match):
+            nonlocal unreadable
+            content = self.read(self.bodies[int(match.group(1))].path)
+            unreadable = unreadable or content is UNREADABLE
+            return content or ""
+
+        text = FILE_MARK.sub(read, text)
+        return UNREADABLE if unreadable else text
+
+    def run(self, command, piped_from):
+        """Track the effects of a command on what later commands read, and
+        return the text it sends to a pipe, if the hook can tell."""
+        if command.name in ("cd", "pushd") and not command.outputs:
+            target = command.words[1] if len(command.words) > 1 else None
+            if target is None:
+                self.cwd = os.path.expanduser("~")
+            elif target.dynamic or target.text == "-":
+                self.cwd = None
+            else:
+                self.cwd = self.path(target.text)
+            return UNREADABLE
+        output = self.output(command, piped_from)
+        targets = list(command.outputs)
+        if command.name == "tee":
+            targets += [(word, False) for word in command.words[1:] if not word.text.startswith("-")]
+        for target, append in targets:
+            path = None if target.dynamic else self.path(target.text)
+            if path is None:
+                self.unknown_write = True
+            else:
+                self.written[path] = UNREADABLE if append else output
+        return output
+
+    def output(self, command, piped_from):
+        """What a `cat` would print: its heredoc, its stdin, or its file. Any
+        other command prints something the hook cannot know."""
+        if command.name != "cat":
+            return UNREADABLE
+        args = command.words[1:]
+        if len(args) == 1:
+            return self.text(args[0])
+        if args:
+            return UNREADABLE
+        return self.stdin(command, piped_from)
+
+    def stdin(self, command, piped_from):
+        if command.heredoc is not UNREADABLE:
+            return command.heredoc
+        if command.stdin_path is not None:
+            return self.read(self.text(command.stdin_path))
+        return piped_from
 
 
 def substitute_heredocs(command):
@@ -76,29 +218,28 @@ def substitute_heredocs(command):
     bodies = []
 
     def lift(match):
-        bodies.append(match.group(4) + "\n")
+        body = match.group(5)
+        if match.group(1):
+            body = re.sub(r"(?m)^\t+", "", body)
+        bodies.append(body + "\n")
         # The rest of the opening line, such as `)"` or ` | gh …`, stays in
         # the command. The body moves to the placeholder.
-        return f"<<{PLACEHOLDER}{len(bodies) - 1}{PLACEHOLDER}{match.group(3)}"
+        return f"<<{PLACEHOLDER}{len(bodies) - 1}{PLACEHOLDER}{match.group(4)}"
 
     command = HEREDOC.sub(lift, command)
     command = HEREDOC_SUBSTITUTION.sub(lambda m: f"{PLACEHOLDER}{m.group(1)}{PLACEHOLDER}", command)
     return command, bodies
 
 
-def substitute_cats(command, cwd, bodies):
-    """The command with each `$(cat file)` replaced by a placeholder for the
-    file's text. A file that cannot be read stays as written, so the word
-    that holds it reads as dynamic."""
+def substitute_cats(command, bodies):
+    """The command with each `$(cat file)` replaced by a placeholder for a
+    FileRef, read later through the Shell."""
 
-    def read(match):
-        text = read_file(match.group(2), cwd)
-        if text is UNREADABLE:
-            return match.group(0)
-        bodies.append(text)
+    def mark(match):
+        bodies.append(FileRef(match.group(2)))
         return f"{PLACEHOLDER}{len(bodies) - 1}{PLACEHOLDER}"
 
-    return CAT_SUBSTITUTION.sub(read, command)
+    return CAT_SUBSTITUTION.sub(mark, command)
 
 
 def tokenize(command, bodies):
@@ -122,7 +263,8 @@ def tokenize(command, bodies):
         c = command[i]
         if c == PLACEHOLDER:
             end = command.index(PLACEHOLDER, i + 1)
-            word.add(bodies[int(command[i + 1:end])])
+            n = int(command[i + 1:end])
+            word.add(f"\x01{n}\x01" if isinstance(bodies[n], FileRef) else bodies[n])
             i = end + 1
             continue
         if quote == "'":
@@ -144,6 +286,7 @@ def tokenize(command, bodies):
                 word.add(c)
         elif c in "'\"":
             quote = c
+            word.quoted = word.quoted or not word.started
             word.started = True
         elif c == "\\" and i + 1 < len(command):
             # A backslash before a newline continues the command on the next
@@ -167,6 +310,9 @@ def tokenize(command, bodies):
             tokens.append(("stdin", bodies[int(command[i + 3:end])]))
             i = end + 1
             continue
+        elif c == "&" and word.started and not word.quoted and word.text[-1:] in "<>":
+            # `2>&1` duplicates a descriptor. It ends no command.
+            word.add(c)
         elif any(command.startswith(op, i) for op in OPERATORS):
             finish()
             op = next(op for op in OPERATORS if command.startswith(op, i))
@@ -183,40 +329,30 @@ def tokenize(command, bodies):
 
 
 def simple_commands(tokens):
-    """Each simple command as (its words, the heredoc fed to its stdin)."""
-    commands, words, stdin = [], [], UNREADABLE
+    """Each simple command, and whether a pipe feeds it from the one before."""
+    commands, words, heredoc, piped = [], [], UNREADABLE, False
     for token in tokens + [";"]:
         if isinstance(token, Word):
             words.append(token)
         elif isinstance(token, tuple):
-            stdin = token[1]
+            heredoc = token[1]
         else:
             if words:
-                commands.append((words, stdin))
-            words, stdin = [], UNREADABLE
+                commands.append((Command(words, heredoc), piped))
+            piped = token == "|" and bool(words)
+            words, heredoc = [], UNREADABLE
     return commands
-
-
-def read_file(path, cwd):
-    try:
-        return (Path(cwd) / os.path.expanduser(path)).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return UNREADABLE
-
-
-def literal_text(word):
-    """The word's text, or UNREADABLE when the shell would expand part of it."""
-    return UNREADABLE if word.dynamic else word.text
 
 
 # --- Finding the posts ---------------------------------------------------------
 
-# Each gh subcommand that posts, and the kind of post it makes.
+# Each gh subcommand that posts, and the kind of post it makes. An edit to an
+# issue body is left out: editing old posts is out of scope (#116), and a
+# checkbox ticked in a long epic must not be stopped.
 SUBCOMMAND_KINDS = {
     ("pr", "create"): "PR body",
     ("pr", "edit"): "PR body",
     ("issue", "create"): "Issue body",
-    ("issue", "edit"): "Issue body",
     ("pr", "comment"): "Issue or PR comment",
     ("issue", "comment"): "Issue or PR comment",
     ("pr", "review"): "Review summary",
@@ -237,22 +373,19 @@ def flag_value(args, i, long_name, short_name):
     return None
 
 
-def subcommand_posts(kind, args, cwd, stdin):
+def subcommand_posts(kind, args, shell, stdin):
     """The bodies a `gh pr` or `gh issue` subcommand would post."""
     posts, i = [], 0
     while i < len(args):
         found = flag_value(args, i, "--body", "-b")
         if found:
-            posts.append((kind, literal_text(found[0])))
+            posts.append((kind, shell.text(found[0])))
             i += found[1]
             continue
         found = flag_value(args, i, "--body-file", "-F")
         if found:
-            path = literal_text(found[0])
-            if path == "-":
-                posts.append((kind, stdin))
-            else:
-                posts.append((kind, path and read_file(path, cwd)))
+            path = shell.text(found[0])
+            posts.append((kind, stdin if path == "-" else shell.read(path)))
             i += found[1]
             continue
         i += 1
@@ -265,14 +398,15 @@ API_VALUE_FLAGS = {"-f", "--raw-field", "-F", "--field", "-X", "--method", "-H",
                    "--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache",
                    "-p", "--preview"}
 REPO = r"repos/[^/]+/[^/]+/"
-# Each REST endpoint that posts, and the kind of post its `body` makes.
+# Each REST endpoint that posts, and the kind of post its `body` makes. A PATCH
+# to an issue is an edit of an old post, so `issues` matches only the create.
 ENDPOINT_KINDS = [
     (re.compile(REPO + r"pulls/\d+/comments/\d+/replies"), "Thread reply"),
     (re.compile(REPO + r"pulls/\d+/comments"), "Inline review comment"),
     (re.compile(REPO + r"pulls/comments/\d+"), "Inline review comment"),
     (re.compile(REPO + r"pulls/\d+/reviews(?:/\d+(?:/events)?)?"), "Review summary"),
     (re.compile(REPO + r"issues/(?:\d+/comments|comments/\d+)"), "Issue or PR comment"),
-    (re.compile(REPO + r"issues(?:/\d+)?"), "Issue body"),
+    (re.compile(REPO + r"issues"), "Issue body"),
     (re.compile(REPO + r"pulls(?:/\d+)?"), "PR body"),
 ]
 # Each GraphQL mutation that posts, and the kind of post its body makes.
@@ -290,7 +424,6 @@ MUTATION_KINDS = {
     "addComment": "Issue or PR comment",
     "updateIssueComment": "Issue or PR comment",
     "createIssue": "Issue body",
-    "updateIssue": "Issue body",
     "createPullRequest": "PR body",
     "updatePullRequest": "PR body",
 }
@@ -298,7 +431,7 @@ MUTATION = re.compile(r"\b(" + "|".join(MUTATION_KINDS) + r")\s*\(")
 QUERY_BODY = re.compile(r'\bbody\s*:\s*(?:"""(.*?)"""|"((?:[^"\\]|\\.)*)"|\$(\w+))', re.DOTALL)
 
 
-def api_posts(args, cwd, stdin):
+def api_posts(args, shell, stdin):
     """The bodies a `gh api` call would post."""
     endpoint, method, fields, payload = None, None, {}, {}
     i = 0
@@ -314,23 +447,25 @@ def api_posts(args, cwd, stdin):
             else:
                 word = args[i + 1]
             step = 1 if inline else 2
-            raw = word and literal_text(word)
+            raw = word and shell.text(word)
             if name in ("-X", "--method"):
                 method = (raw or "").upper()
             elif name == "--input":
-                payload = read_payload(raw, cwd, stdin)
+                payload = read_payload(stdin if raw == "-" else shell.read(raw))
             elif name in ("-f", "--raw-field", "-F", "--field") and word:
                 key, has_value, field = word.text.partition("=")
                 if has_value:
                     if word.dynamic:
                         field = UNREADABLE
                     elif name in ("-F", "--field") and field.startswith("@"):
-                        field = stdin if field == "@-" else read_file(field[1:], cwd)
+                        field = stdin if field == "@-" else shell.read(shell.resolve(field[1:]))
+                    else:
+                        field = shell.resolve(field)
                     fields.setdefault(key, []).append(field)
             i += step
             continue
         if endpoint is None and not text.startswith("-"):
-            endpoint = literal_text(args[i])
+            endpoint = shell.text(args[i])
         i += 1
     if not endpoint:
         return []
@@ -353,9 +488,8 @@ def api_posts(args, cwd, stdin):
     return posts
 
 
-def read_payload(path, cwd, stdin):
+def read_payload(text):
     """The JSON object `--input` sends, or an empty one if it cannot be read."""
-    text = stdin if path == "-" else (path and read_file(path, cwd))
     try:
         payload = json.loads(text) if text else {}
     except ValueError:
@@ -393,19 +527,23 @@ def graphql_string(string):
         return UNREADABLE
 
 
-def gh_posts(words, cwd, stdin):
+def gh_posts(command, shell, stdin):
     """The (kind, body) pairs a `gh` command would post. A body is
     UNREADABLE when the hook cannot tell what it would say."""
+    words = command.words
     # Leading assignments, such as GH_REPO=x, set the environment only.
     while words and re.match(r"[A-Za-z_]\w*=", words[0].text):
         words = words[1:]
     if not words or Path(words[0].text).name != "gh":
         return []
     args = words[1:]
+    # A repo flag may come before the subcommand.
+    while args and (args[0].text in ("-R", "--repo") or args[0].text.startswith("--repo=")):
+        args = args[2:] if args[0].text in ("-R", "--repo") else args[1:]
     if len(args) >= 2 and (args[0].text, args[1].text) in SUBCOMMAND_KINDS:
-        return subcommand_posts(SUBCOMMAND_KINDS[(args[0].text, args[1].text)], args[2:], cwd, stdin)
+        return subcommand_posts(SUBCOMMAND_KINDS[(args[0].text, args[1].text)], args[2:], shell, stdin)
     if args and args[0].text == "api":
-        return api_posts(args[1:], cwd, stdin)
+        return api_posts(args[1:], shell, stdin)
     return []
 
 
@@ -413,11 +551,13 @@ def posts_in(command, cwd):
     """Every post the command would make, and the reason from its
     `# overage:` comment, if any."""
     command, bodies = substitute_heredocs(command)
-    command = substitute_cats(command, cwd, bodies)
+    command = substitute_cats(command, bodies)
     tokens, reason = tokenize(command, bodies)
-    posts = []
-    for words, stdin in simple_commands(tokens):
-        posts.extend(gh_posts(words, cwd, stdin))
+    shell, posts, piped_output = Shell(cwd, bodies), [], UNREADABLE
+    for command, piped in simple_commands(tokens):
+        stdin = shell.stdin(command, piped_output if piped else UNREADABLE)
+        posts.extend(gh_posts(command, shell, stdin))
+        piped_output = shell.run(command, piped_output if piped else UNREADABLE)
     return posts, reason
 
 

@@ -57,6 +57,5 @@ You are the reviewer, working through a **test plan** (see `to-test-plan`) in a 
 
 ## Follow-ups to offer
 
-- Add a short "how we verified" note to the PR description.
-- Attach key screenshots with `gh pr edit <n> --body-file body.md --attach ./shot.png`.
+- Add the evidence to the PR description's `How I verified` section, in the form `pull-request` gives it, and attach key screenshots with `gh pr edit <n> --body-file body.md --attach ./shot.png`. Hand `body.md` to `scannable` as a PR body first, because a budget hook stops a PR body over its budget.
 - For someone else's PR, share the plan as a secret gist and link it from the review.

@@ -142,27 +142,39 @@ For each changed package `<pkg>` going `<old>` → `<new>`:
     and keep the diff link.
 
 Assemble the body. Join the diff and changelog links with ` · `; for one-line
-transitive entries put both links and the note on the same line:
+transitive entries put both links and the note on the same line. Each list of
+packages goes inside `<details>`, so the per-package detail stays one click away
+and costs the PR body's word budget nothing:
 
 ```markdown
-## Summary
 <1-2 sentences: dependency update, note if any breaking bumps needed code changes>
 
-## Direct Dependencies
+<details>
+<summary>Direct dependencies: <pkg>, <pkg></summary>
+
 **<pkg>** `<old> → <new>`
 [diff](https://diff.hex.pm/diff/<pkg>/<old>..<new>) · [changelog](<changelog-url>#<anchor>)
 - changelog highlight
 - changelog highlight
 
-## Transitive Dependencies
+</details>
+
+<details>
+<summary>Transitive dependencies: <count> packages</summary>
+
 **<pkg>** `<old> → <new>` — [diff](https://diff.hex.pm/diff/<pkg>/<old>..<new>) · [changelog](<changelog-url>#<anchor>) — <one-line note>
+
+</details>
 ```
 
-Omit a section entirely if it has no entries — no empty headers.
+Omit a block entirely if it has no entries. Then hand the body file to
+`scannable` as a PR body, because a budget hook stops a `gh pr create` whose body
+is over its budget.
 
 **Done when:** every package in the diff JSON has a diff link and either a
 version-anchored changelog link with highlights, or an explicit "no changelog
-found" note — and no quoted highlight carries a bare `#123` or `@handle`.
+found" note — and no quoted highlight carries a bare `#123` or `@handle`. And
+`scannable` reports the body within its budget, or reports an overage reason.
 
 ### 8. Commit and open the PR
 
@@ -194,6 +206,9 @@ gh pr create --title "chore(deps): <subject>" --body-file <path>
 
 - Conventional-commit type + lowercase subject.
 - Write the body to a real file and pass `--body-file` (not `--body -`).
+- When step 7 ended with an overage reason, end the `gh pr create` command with
+  a line `# overage: <the reason>`. The budget hook then asks the user to
+  approve the post. Without the line, the hook stops it.
 - No `Co-Authored-By` trailer and no AI attribution anywhere in the commit or PR.
 
 Report the PR URL back to the user.

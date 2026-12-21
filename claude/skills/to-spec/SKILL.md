@@ -29,7 +29,7 @@ Check with the user that these seams match their expectations.
 
 4. Hand the file to `scannable` as an issue body. It fits the Problem and Solution to the issue-body budget and leaves the full spec alone, because text inside `<details>` does not count. Read its list of what it moved and cut, and restore anything it got wrong.
 
-5. Show the user the issue's title and the edited body, and publish only on their go-ahead, because the issue is shared with the team. When they edit the file before they approve, hand it to `scannable` again, and show them what it changed. The issue must say only what they approved. When the spec serves an Asana card, also show the line you will add to its Progress list. When the card has no Progress list, say so, and show the heading and list you will add.
+5. Show the user the issue's title and the edited body, and publish only on their go-ahead, because the issue is shared with the team. When they edit the file before they approve, hand it to `scannable` again, and show them what it changed. The issue must say only what they approved. When the spec serves an Asana card, first read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default and plain `notes` cannot show whether a Progress list exists. Then also show the line you will add to its Progress list. When the card has no Progress list, say so, and show the heading and list you will add.
 
 6. Publish it from the file, rather than an inline `--body`, which loses backticks in fish, silently:
 
@@ -39,7 +39,7 @@ Check with the user that these seams match their expectations.
 
    When `scannable` reported an overage, end the command with a line `# overage: <the reason it gave>`. The budget hook then asks the user to approve the post. Without the line, the hook stops it.
 
-7. When the spec serves an Asana card, add the new issue to the card's Progress list. Read the card with `get_task` and `opt_fields: html_notes`, because `get_task` leaves that field out by default. Add one list item that links the issue, and write `html_notes` back with `update_tasks`. When the card has no Progress list, add one at the top of its body, holding that item. Change nothing else in the markup, even when it looks malformed. When `update_tasks` fails, stop and tell the user. Do not edit the rest of the body to make the call pass, because that silently changes what the client reads.
+7. When the spec serves an Asana card, add the new issue to the card's Progress list. Read the card again the same way just before the write, because someone may have edited it since step 5. Add one list item that links the issue, or, when the card has no Progress list, the heading and list you showed in step 5, at the top of its body. Escape `&`, `<`, and `>` in the item's text, because `html_notes` is XML. Write `html_notes` back with `update_tasks`. Change nothing else on the card, and nothing else in its markup, even markup that looks malformed. When `update_tasks` fails, you may correct only the markup you inserted. When it still fails, stop and tell the user, because editing the rest of the body silently changes what the client reads.
 
 8. Give the user the new issue's URL.
 

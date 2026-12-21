@@ -249,6 +249,16 @@ class ReadsWritesUnderControlFlow(HookCase):
     def test_a_guard_covers_the_pipeline_after_it(self):
         self.assert_unreadable(f"{self.GUARD} cat <<'EOF' | cat > b.md\nA short body.\nEOF\n{self.POST}")
 
+    def test_a_guard_outlasts_a_command_substitution(self):
+        for command in (f"x=$(true) {self.SHORT_WRITE}", f"echo $(true) | {self.SHORT_WRITE}"):
+            with self.subTest(command=command):
+                self.assert_unreadable(f"{self.GUARD} {command}{self.POST}")
+
+    def test_a_guard_before_a_compound_covers_the_pipeline_after_it(self):
+        for compound in ("( : )", "{ :; }", "if :; then :; fi", "for k in a; do :; done"):
+            with self.subTest(compound=compound):
+                self.assert_unreadable(f"{self.GUARD} {compound} | {self.SHORT_WRITE}{self.POST}")
+
     def test_a_write_in_a_loop_body_is_unreadable_after_the_loop(self):
         # A loop body may run zero times.
         for loop in ("while read x", "until [ -n \"$X\" ]", "for k in $KEYS", "select k in a b"):
@@ -302,6 +312,9 @@ class ReadsWritesUnderControlFlow(HookCase):
             "guarded group": f"{self.GUARD} {{ {self.SHORT_WRITE}{self.POST}; }}",
             "group inside a guarded group": f"{self.GUARD} {{ {{ {self.SHORT_WRITE}}}\n{self.POST}; }}",
             "function body": f"function f {{ {self.SHORT_WRITE}{self.POST}; }}",
+            # An empty array is no function definition.
+            "after an empty array": f"labels=()\n{{ {self.SHORT_WRITE}}}\n{self.POST}",
+            "after a local empty array": f"local labels=( )\n{{ {self.SHORT_WRITE}}}\n{self.POST}",
             "guard ended by a newline": f"{self.GUARD} :\n{self.SHORT_WRITE}{self.POST}",
             "guard ended by a semicolon": f"{self.GUARD} :; {self.SHORT_WRITE}{self.POST}",
         }

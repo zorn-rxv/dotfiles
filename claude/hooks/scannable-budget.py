@@ -123,11 +123,14 @@ class Command:
     heredoc on its stdin, and the files its output goes to.
 
     `piped` is set when a pipe feeds it from the command before. `guarded`
-    is set when `&&` or `||` comes before it, so it may not run."""
+    is set when `&&` or `||` comes before it, so it may not run. `continues`
+    is set when it runs only if the command before it does: after a pipe, or
+    after the `)` of a `$(…)` inside its own words."""
 
-    def __init__(self, words, heredoc=UNREADABLE, piped=False, guarded=False, keywords=()):
+    def __init__(self, words, heredoc=UNREADABLE, piped=False, guarded=False, keywords=(),
+                 continues=False):
         self.words, self.heredoc, self.stdin_path, self.outputs = [], heredoc, None, []
-        self.piped, self.guarded = piped, guarded
+        self.piped, self.guarded, self.continues = piped, guarded, continues
         # The words and operators before the command that open, divide, or
         # close a block.
         self.keywords = list(keywords)
@@ -179,8 +182,11 @@ class Block:
     files its commands wrote. `conditional` is set when the block may not
     run, so its writes are unreadable once it closes."""
 
-    def __init__(self, keyword, conditional):
+    def __init__(self, keyword, conditional, guarded=False):
         self.keyword, self.conditional, self.writes = keyword, conditional, {}
+        # Set when a guard came before the block. The guard covers the rest
+        # of the pipeline after the block closes, as in `x && { …; } | tee f`.
+        self.guarded = guarded
         # For a loop, its place in the order the call opens loops.
         self.loop = None
 
@@ -203,12 +209,15 @@ class Shell:
         # Set between a function's name and its body.
         self.defining = False
         self.seeds, self.loop_writes = loop_writes, []
+        # Whether the command just entered may not run, and whether the
+        # pipeline it belongs to may not.
+        self.guarded = self.pipeline_guarded = False
 
     def enter(self, command):
         """Open, divide, or close the blocks the command's leading words name.
         A guard before the command guards the first block it opens, as the
         `if` in `x && if …`."""
-        guarded = command.guarded
+        guarded = command.guarded or (command.continues and self.pipeline_guarded)
         for keyword in command.keywords:
             if keyword == FUNCTION:
                 self.defining = True
@@ -217,13 +226,14 @@ class Shell:
             if keyword == ")" and self.blocks[-1].keyword != "(":
                 continue
             if keyword in CLOSERS:
-                self.close(CLOSERS[keyword], through=True)
+                block = self.close(CLOSERS[keyword], through=True)
+                guarded = guarded or bool(block and block.guarded)
                 continue
             if keyword in ("elif", "else"):
                 self.close({"if"}, through=False)
             elif keyword in ARM_ENDS:
                 self.close({"case"}, through=False)
-            block = Block(keyword, guarded or self.defining or keyword in BRANCHES)
+            block = Block(keyword, guarded or self.defining or keyword in BRANCHES, guarded)
             self.blocks.append(block)
             if keyword in LOOPS:
                 block.loop = len(self.loop_writes)
@@ -233,19 +243,21 @@ class Shell:
             if keyword == "case":
                 self.blocks.append(Block(";;", True))
             guarded = self.defining = False
+        self.guarded = self.pipeline_guarded = guarded
 
     def close(self, openers, through):
         """Find the nearest block that one of `openers` opened. Close every
         block above it, and that block too when `through` is set. With no such
-        block open, close nothing: a stray closer is a syntax error."""
+        block open, close nothing: a stray closer is a syntax error. Return
+        the last block closed."""
         index = next((i for i in range(len(self.blocks) - 1, 0, -1)
                       if self.blocks[i].keyword in openers), None)
-        if index is None:
-            return
-        while len(self.blocks) > (index if through else index + 1):
+        block = None
+        while index is not None and len(self.blocks) > (index if through else index + 1):
             block = self.blocks.pop()
             for path, text in block.writes.items():
                 self.blocks[-1].writes[path] = UNREADABLE if block.conditional else text
+        return block
 
     def block_that_wrote(self, path):
         """The block that holds the latest write to the path, if any."""
@@ -321,8 +333,7 @@ class Shell:
             else:
                 # A guarded command may not run, so the file may hold either
                 # body. A guard before a reserved word guards its block instead.
-                guarded = command.guarded and not command.keywords
-                self.blocks[-1].writes[path] = UNREADABLE if append or guarded else output
+                self.blocks[-1].writes[path] = UNREADABLE if append or self.guarded else output
                 for block in self.blocks:
                     if block.loop is not None:
                         self.loop_writes[block.loop].add(path)
@@ -472,6 +483,9 @@ def simple_commands(tokens):
     """Each simple command in order. A block operator, such as `(`, comes as
     a command with no words that holds it as its keyword."""
     commands, words, heredoc, piped, guarded = [], [], UNREADABLE, False, False
+    # The operator before the next command, when that command continues the
+    # one before: a pipe, or the `)` that ends a `$(…)`.
+    joined_by = None
     for token in tokens + [";"]:
         if isinstance(token, Word):
             words.append(token)
@@ -480,22 +494,39 @@ def simple_commands(tokens):
         elif token == "\n" and not words:
             # A line break straight after `|`, `&&`, or another line break
             # ends no command, so a pipe at the end of a line still feeds
-            # the command on the next one.
+            # the command on the next one. After a `)` it ends the command.
+            if joined_by == ")":
+                joined_by = None
             continue
         else:
+            continues = joined_by is not None
             if words:
-                commands.append(Command(words, heredoc, piped, guarded))
-            if token == ")" and not words and commands and commands[-1].keywords == ["("]:
-                # An empty `()` can only follow a function's name, as in `f () {`.
+                commands.append(Command(words, heredoc, piped, guarded, continues=continues))
+                continues = False
+            if token == ")" and not words and function_name(commands):
+                # `f ()` defines a function.
                 commands[-1] = Command([], keywords=[FUNCTION])
             elif token in BLOCK_OPERATORS:
                 # A guard before `(` guards the subshell.
-                commands.append(Command([], guarded=guarded, keywords=[token]))
+                commands.append(Command([], guarded=guarded, keywords=[token], continues=continues))
             piped = token in PIPES and bool(words)
-            # A guard covers the whole pipeline after it, as in `x && a | tee f`.
-            guarded = token in GUARDS or (guarded and token in PIPES)
+            guarded = token in GUARDS
+            joined_by = token if token in PIPES or token == ")" else None
             words, heredoc = [], UNREADABLE
     return commands
+
+
+def function_name(commands):
+    """Whether the last command is the `(` of an empty `()` that follows a
+    function's name. `f ()` has one plain word before it, and `function f ()`
+    has none. An empty array, as in `labels=()`, has neither."""
+    if len(commands) < 2 or commands[-1].keywords != ["("]:
+        return False
+    before = commands[-2]
+    if before.keywords[-1:] == [FUNCTION] and not before.words:
+        return True
+    return (len(before.words) == 1 and not before.words[0].dynamic and not before.keywords
+            and not before.outputs and before.stdin_path is None)
 
 
 # --- Finding the posts ---------------------------------------------------------

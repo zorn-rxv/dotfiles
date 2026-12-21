@@ -23,6 +23,7 @@ Budgets count visible words only. Text inside `<details>` is free, except the `<
 | Inline review comment | 60 |
 | Thread reply | 30 |
 | Issue body | 200 |
+| Issue or PR comment | 100 |
 | Discussion post | 250 |
 | Asana card, Problem and Solution | 120 |
 

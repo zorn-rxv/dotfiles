@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Feed claude/hooks/scannable-budget.py the JSON Claude Code sends before a
+Bash call, and check the decision it hands back.
+
+The hook is the backstop for posts that skip the scannable skill. A body it
+misreads either lets an over-budget post through without a word, or stops a
+post that fits. Both fail quietly, so each command shape gets a case here.
+
+Each case runs the hook as a subprocess, the way Claude Code runs it, in a
+throwaway directory that also holds the overage log.
+"""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+HOOK = REPO_ROOT / "claude/hooks/scannable-budget.py"
+
+
+def words(n):
+    """A body of exactly n visible words."""
+    return " ".join(["word"] * n)
+
+
+class HookCase(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.state = self.dir / "state"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, text):
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def run_hook(self, command, tool_name="Bash"):
+        """The hook's decision: None when it stays silent, else its output."""
+        event = {"hook_event_name": "PreToolUse", "tool_name": tool_name,
+                 "cwd": str(self.dir), "tool_input": {"command": command}}
+        env = dict(os.environ, XDG_STATE_HOME=str(self.state))
+        result = subprocess.run([str(HOOK)], input=json.dumps(event), cwd=self.dir,
+                                env=env, capture_output=True, text=True)
+        # A non-zero exit is a hook error, never a decision: the hook decides
+        # only through its JSON.
+        self.assertEqual(result.returncode, 0, result.stderr)
+        if not result.stdout.strip():
+            return None
+        return json.loads(result.stdout)["hookSpecificOutput"]
+
+    def decision(self, command):
+        output = self.run_hook(command)
+        return output and output["permissionDecision"]
+
+    def log_lines(self):
+        log = self.state / "scannable/overages.log"
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+class DeniesAnOverBudgetPost(HookCase):
+
+    def test_a_pr_body_within_budget_passes_silently(self):
+        self.assertIsNone(self.run_hook(f'gh pr create --draft --title "t" --body "{words(150)}"'))
+
+    def test_a_pr_body_over_budget_is_denied(self):
+        output = self.run_hook(f'gh pr create --draft --title "t" --body "{words(151)}"')
+        self.assertEqual(output["permissionDecision"], "deny")
+        reason = output["permissionDecisionReason"]
+        self.assertIn("PR body", reason)
+        self.assertIn("151", reason)
+        self.assertIn("150", reason)
+        self.assertIn("scannable", reason)
+        self.assertIn("# overage:", reason)
+
+    def test_details_are_free(self):
+        body = f"{words(20)}\n\n<details>\n<summary>More</summary>\n\n{words(500)}\n\n</details>\n"
+        path = self.write("body.md", body)
+        self.assertIsNone(self.run_hook(f"gh pr create --body-file {path.name}"))
+
+    def test_a_command_that_is_not_gh_passes(self):
+        self.assertIsNone(self.run_hook(f'echo "{words(500)}"'))
+
+    def test_another_tool_passes(self):
+        self.assertIsNone(self.run_hook(f'gh pr create --body "{words(500)}"', tool_name="Write"))
+
+    def test_a_denial_writes_no_log(self):
+        self.run_hook(f'gh pr create --body "{words(151)}"')
+        self.assertEqual(self.log_lines(), [])
+
+
+class AsksWhenTheModelGivesAReason(HookCase):
+
+    def test_a_reason_turns_the_deny_into_an_ask(self):
+        output = self.run_hook(f'gh pr create --body "{words(151)}"\n# overage: an incident timeline')
+        self.assertEqual(output["permissionDecision"], "ask")
+        self.assertIn("an incident timeline", output["permissionDecisionReason"])
+        self.assertIn("151", output["permissionDecisionReason"])
+
+    def test_an_ask_is_logged_with_its_reason(self):
+        self.run_hook(f'gh pr create --body "{words(151)}"  # overage: an incident timeline')
+        [entry] = self.log_lines()
+        self.assertEqual((entry["kind"], entry["words"], entry["budget"], entry["reason"]),
+                         ("PR body", 151, 150, "an incident timeline"))
+
+    def test_a_reason_on_a_post_within_budget_changes_nothing(self):
+        self.assertIsNone(self.run_hook(f'gh pr create --body "{words(10)}"  # overage: none'))
+        self.assertEqual(self.log_lines(), [])
+
+    def test_a_reason_inside_the_body_is_not_a_reason(self):
+        # Text in the body would post, so it can never stand in for the comment.
+        self.assertEqual(self.decision(f'gh pr create --body "{words(151)} # overage: x"'), "deny")
+
+    def test_an_empty_reason_is_not_a_reason(self):
+        self.assertEqual(self.decision(f'gh pr create --body "{words(151)}"  # overage:'), "deny")
+
+
+class ReadsEachFormOfBody(HookCase):
+
+    def test_short_body_flag(self):
+        self.assertEqual(self.decision(f"gh issue comment 5 -b '{words(101)}'"), "deny")
+
+    def test_body_with_equals(self):
+        self.assertEqual(self.decision(f"gh issue comment 5 --body='{words(101)}'"), "deny")
+
+    def test_body_file(self):
+        path = self.write("body.md", words(201))
+        self.assertEqual(self.decision(f"gh issue create --title t --body-file {path.name}"), "deny")
+
+    def test_short_body_file_flag_with_an_absolute_path(self):
+        path = self.write("body.md", words(201))
+        self.assertEqual(self.decision(f"gh issue create -t t -F {path}"), "deny")
+
+    def test_cat_substitution(self):
+        path = self.write("reply.md", words(101))
+        self.assertEqual(self.decision(f'gh pr comment 7 --body "$(cat {path.name})"'), "deny")
+
+    def test_heredoc_substitution(self):
+        command = ("gh pr create --title t --body \"$(cat <<'EOF'\n"
+                   f"A \"quoted\" line, with 'apostrophes' and $dollars.\n{words(150)}\n"
+                   "EOF\n)\"")
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_heredoc_substitution_within_budget(self):
+        command = f"gh pr create --title t --body \"$(cat <<'EOF'\n{words(140)}\nEOF\n)\""
+        self.assertIsNone(self.run_hook(command))
+
+    def test_heredoc_on_stdin(self):
+        command = f"gh pr create --title t --body-file - <<'EOF'\n{words(151)}\nEOF"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_each_command_in_a_chain(self):
+        command = f"cd {self.dir} && gh pr edit 3 --body '{words(151)}' && echo done"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_an_environment_assignment_before_gh(self):
+        self.assertEqual(self.decision(f"GH_REPO=o/r gh pr review 3 --comment -b '{words(41)}'"), "deny")
+
+    def test_gh_by_its_path(self):
+        self.assertEqual(self.decision(f"/opt/homebrew/bin/gh pr review 3 -b '{words(41)}'"), "deny")
+
+    def test_a_variable_body_passes_unmeasured(self):
+        self.assertIsNone(self.run_hook('gh pr create --title t --body "$BODY"'))
+
+    def test_a_missing_body_file_passes_unmeasured(self):
+        self.assertIsNone(self.run_hook("gh pr create --title t --body-file nowhere.md"))
+
+    def test_stdin_with_no_heredoc_passes_unmeasured(self):
+        self.assertIsNone(self.run_hook("cat body.md | gh pr create --title t --body-file -"))
+
+    def test_a_pr_edit_without_a_body_passes(self):
+        self.assertIsNone(self.run_hook("gh pr edit 3 --add-label bug"))
+
+    def test_a_read_passes(self):
+        self.assertIsNone(self.run_hook("gh pr view 3 --comments"))
+
+
+class ReadsGhApiPosts(HookCase):
+
+    def test_a_thread_reply(self):
+        endpoint = "repos/o/r/pulls/3/comments/99/replies"
+        self.assertEqual(self.decision(f"gh api {endpoint} -f body='{words(31)}'"), "deny")
+        self.assertIsNone(self.run_hook(f"gh api {endpoint} -f body='{words(30)}'"))
+
+    def test_a_thread_reply_from_a_file_by_cat(self):
+        # The form implement step 6 gives for a reply.
+        path = self.write("reply.md", words(31))
+        command = f'gh api repos/o/r/pulls/3/comments/99/replies -f body="$(cat {path.name})"'
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_a_field_read_from_a_file(self):
+        path = self.write("reply.md", words(31))
+        command = f"gh api repos/o/r/pulls/3/comments/99/replies -F body=@{path.name}"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_an_inline_review_comment(self):
+        command = (f"gh api --method POST /repos/o/r/pulls/3/comments -f body='{words(61)}' "
+                   "-f path=a.py -F line=4 -f commit_id=abc")
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_an_inline_comment_that_replies_is_a_thread_reply(self):
+        command = f"gh api repos/o/r/pulls/3/comments -f body='{words(31)}' -F in_reply_to=99"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_a_review_summary(self):
+        command = f"gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body='{words(41)}'"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_an_inline_comment_inside_a_review(self):
+        command = (f"gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body=ok "
+                   f"-f 'comments[][path]=a.py' -f 'comments[][body]={words(61)}'")
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_an_issue_comment(self):
+        self.assertEqual(self.decision(f"gh api repos/o/r/issues/3/comments -f body='{words(101)}'"), "deny")
+
+    def test_an_issue(self):
+        self.assertEqual(self.decision(f"gh api repos/o/r/issues -f title=t -f body='{words(201)}'"), "deny")
+
+    def test_an_edit_to_a_pr(self):
+        command = f"gh api -X PATCH repos/o/r/pulls/3 -f body='{words(151)}'"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_a_json_input_file(self):
+        path = self.write("payload.json", json.dumps({"body": words(101)}))
+        command = f"gh api repos/o/r/issues/3/comments --input {path.name}"
+        self.assertEqual(self.decision(command), "deny")
+
+    def test_a_read_passes(self):
+        self.assertIsNone(self.run_hook("gh api repos/o/r/pulls/3/comments --paginate"))
+
+    def test_an_explicit_get_passes(self):
+        self.assertIsNone(self.run_hook(f"gh api -X GET repos/o/r/issues -f body='{words(500)}'"))
+
+    def test_an_unknown_endpoint_passes(self):
+        self.assertIsNone(self.run_hook(f"gh api repos/o/r/releases -f body='{words(500)}'"))
+
+
+class ReadsDiscussionMutations(HookCase):
+
+    def test_a_body_in_the_query(self):
+        query = ('mutation { createDiscussion(input: {repositoryId: "R", categoryId: "C", '
+                 f'title: "t", body: "{words(251)}"}}) {{ discussion {{ url }} }} }}')
+        self.assertEqual(self.decision(f"gh api graphql -f query='{query}'"), "deny")
+
+    def test_a_body_in_a_variable(self):
+        query = ("mutation($id: ID!, $text: String!) { addDiscussionComment("
+                 "input: {discussionId: $id, body: $text}) { comment { url } } }")
+        command = f"gh api graphql -f query='{query}' -f id=D -f text='{words(251)}'"
+        self.assertEqual(self.decision(command), "deny")
+        command = f"gh api graphql -f query='{query}' -f id=D -f text='{words(250)}'"
+        self.assertIsNone(self.run_hook(command))
+
+    def test_a_review_through_graphql(self):
+        query = ('mutation { addPullRequestReview(input: {pullRequestId: "P", event: COMMENT, '
+                 f'body: "{words(41)}"}}) {{ pullRequestReview {{ url }} }} }}')
+        self.assertEqual(self.decision(f"gh api graphql -f query='{query}'"), "deny")
+
+    def test_an_escaped_quote_in_a_query_body(self):
+        query = ('mutation { addComment(input: {subjectId: "I", '
+                 f'body: "a \\"quoted\\" {words(99)}"}}) {{ clientMutationId }} }}')
+        self.assertEqual(self.decision(f"gh api graphql -f query='{query}'"), "deny")
+
+    def test_a_bad_escape_in_a_query_body_passes_unmeasured(self):
+        query = 'mutation { addComment(input: {subjectId: "I", body: "bad \\u12 escape"}) { clientMutationId } }'
+        self.assertIsNone(self.run_hook(f"gh api graphql -f query='{query}'"))
+
+    def test_a_query_passes(self):
+        self.assertIsNone(self.run_hook("gh api graphql -f query='{ viewer { login } }'"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

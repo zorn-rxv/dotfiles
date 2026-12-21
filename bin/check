@@ -44,11 +44,12 @@
 #   skills     — bin/check-skills over claude/skills. A skill whose
 #                frontmatter is malformed never activates and never says so,
 #                which makes it the failure most worth automating. It also
-#                runs bin/test-pr-triage and bin/test-scannable. Those tests
-#                are Python, so they run in the section that requires
-#                python3. A wrong pr-triage state hides a PR the user should
-#                act on. A wrong scannable count cuts a draft to the wrong
-#                length.
+#                runs bin/test-pr-triage, bin/test-scannable, and
+#                bin/test-scannable-hook. Those tests are Python, so they run
+#                in the section that requires python3. A wrong pr-triage
+#                state hides a PR the user should act on. A wrong scannable
+#                count cuts a draft to the wrong length. A misread post lets
+#                an over-budget one through, or stops one that fits.
 #   link       — bin/test-link, which runs bin/link against a throwaway HOME.
 #                bin/link must never overwrite a real file it finds in place,
 #                and nothing else would notice if it did. Each hook
@@ -121,7 +122,7 @@ selected workflows && require actionlint 'brew install actionlint' \
   'https://github.com/rhysd/actionlint/blob/main/docs/install.md'
 selected shell && require shellcheck 'brew install shellcheck' \
   'https://github.com/koalaman/shellcheck#installing'
-# bin/check-skills, bin/test-pr-triage, and bin/test-scannable are Python, which
+# bin/check-skills and the pr-triage and scannable tests are Python, which
 # is why python3 is a tool this needs. None has third-party dependencies, so a
 # stock interpreter is the whole requirement.
 selected skills && require python3 'brew install python' \
@@ -233,6 +234,9 @@ check_skills() {
 
   printf '\n==> test-scannable: visible words and reading time\n'
   ./bin/test-scannable || failed=1
+
+  printf '\n==> test-scannable-hook: over-budget GitHub posts\n'
+  ./bin/test-scannable-hook || failed=1
   return "$failed"
 }
 
@@ -277,6 +281,8 @@ advise() {
     skills)
       printf 'A check-skills finding means a skill would not load, or would load\n' >&2
       printf 'with a mangled description. Nothing at runtime reports either one.\n' >&2
+      printf 'A test-scannable-hook failure means an over-budget GitHub post\n' >&2
+      printf 'would go through unchecked, or one that fits would be stopped.\n' >&2
       ;;
     link)
       printf 'A test-link failure means bin/link could overwrite a real file, or\n' >&2

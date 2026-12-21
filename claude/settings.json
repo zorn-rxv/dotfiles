@@ -30,6 +30,15 @@
             "command": "~/.claude/hooks/hexdocs-subdomain.sh"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/scannable-budget.py"
+          }
+        ]
       }
     ],
     "SessionStart": [

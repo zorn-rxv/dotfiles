@@ -4,13 +4,14 @@
 The scannable skill edits a draft down to the budget for its kind, and skills
 hand their drafts to it. Discussion posts and review summaries come from ad hoc
 sessions, and no skill drafts them, so this hook is the backstop. ADR 0008
-records why the budget is enforced rather than advised.
+records why the budget is enforced rather than advised, and ADR 0010 why the
+hook fails closed and exempts wayfinder posts.
 
 It reads the body of each `gh` command that posts, measures its visible words
 with the skill's own measure.py, and compares them to budgets.py:
 
-- Broken <details> markup, as measure.py warns of it: deny. An unclosed block
-  hides every line after it, so the post would also pass its budget. Broken
+- Broken <details> markup, which measure.py warns of: deny. An unclosed block
+  hides every line after it, and the count leaves those lines out. Broken
   markup has no fair case, so no `# overage:` line turns this into an ask.
 - Within budget, or a wayfinder post: no output, so the call goes through the
   normal permission rules. A wayfinder post opens its body with the line
@@ -18,7 +19,8 @@ with the skill's own measure.py, and compares them to budgets.py:
 - Over budget, or a body it cannot read: deny, and tell the model to run
   scannable first. A body it cannot read could be any length, so the hook
   fails closed. A silent pass would put an unchecked post on GitHub.
-- Either of those, with a `# overage: <reason>` comment in the command: ask. The
+- Over budget or unreadable, with a `# overage: <reason>` comment in the
+  command: ask. The
   user approves or declines the post in a permission prompt. The comment never
   lets a post through by itself. Guidance that the model can waive is the
   guidance that already failed. The reason goes to a local log, not into the
@@ -42,8 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/scannabl
 from budgets import BUDGETS  # noqa: E402
 from measure import measure  # noqa: E402
 
-# A body the hook cannot read, or no heredoc on stdin. A post whose body is
-# UNREADABLE is denied, because it could be any length.
+# A body the hook cannot read, or no heredoc on stdin.
 UNREADABLE = None
 
 
@@ -489,7 +490,7 @@ def api_posts(args, shell, stdin):
             i += step
             continue
         if endpoint is None and not text.startswith("-"):
-            endpoint = shell.text(args[i])
+            endpoint = endpoint_text(args[i], shell)
         i += 1
     if not endpoint:
         return []
@@ -512,10 +513,27 @@ def api_posts(args, shell, stdin):
     return posts
 
 
+# A shell variable in an endpoint, such as the `$N` of `issues/$N/comments`.
+VARIABLE = re.compile(r"\$(?:\w+|\{\w+\})")
+
+
+def endpoint_text(word, shell):
+    """The endpoint, with each variable read as one path segment. An agent
+    looping over issues puts the number in a variable, and the kind of post
+    still shows in the rest of the path. An endpoint that is all variable
+    could name any endpoint, so it stays UNREADABLE."""
+    if not word.dynamic:
+        return shell.text(word)
+    text = VARIABLE.sub("1", word.text)
+    if "$" in text or "`" in text or not VARIABLE.sub("", word.text).strip("/"):
+        return UNREADABLE
+    return text
+
+
 def read_payload(text):
-    """The JSON object `--input` sends. A file the hook cannot read may hold a
-    body, so it stands for one it cannot read. Text that is no JSON object with
-    a string body sends none."""
+    """The JSON object `--input` sends. An unreadable file counts as an
+    unreadable body. Text without a JSON object that holds a string body sends
+    no body."""
     if text is UNREADABLE:
         return {"body": UNREADABLE}
     try:
@@ -559,9 +577,9 @@ def gh_posts(command, shell, stdin):
     """The (kind, body) pairs a `gh` command would post. A body is
     UNREADABLE when the hook cannot tell what it would say."""
     words = command.words
-    # Leading assignments, such as GH_REPO=x, set the environment only. A
-    # reserved word, such as the `do` of a loop, starts the command in front
-    # of gh, so `for … do gh …` still reads as a gh command.
+    # Leading assignments, such as GH_REPO=x, set the environment only. Skip
+    # a reserved word too, such as a loop's `do`. Then `for … do gh …` reads
+    # as a gh command.
     while words and not words[0].quoted and (
             words[0].text in RESERVED_WORDS or re.match(r"[A-Za-z_]\w*=", words[0].text)):
         words = words[1:]
@@ -594,10 +612,8 @@ def posts_in(command, cwd):
 
 # --- Deciding ------------------------------------------------------------------
 
-# Opens a wayfinder post: a map, one of its issues, or a findings comment.
-# Agents read those while working the map, so they carry no word budget. The
-# marker must open the body, so a post that only quotes it keeps its budget.
-# The markup check still applies.
+# Opens a wayfinder post. The marker must open the body, so a post that only
+# quotes it keeps its budget.
 WAYFINDER = re.compile(r"[ \t]*<!--[ \t]*wayfinder[ \t]*-->[ \t]*(?:\n|$)")
 
 
@@ -608,20 +624,19 @@ def broken_markup(posts):
 
 
 def deny_markup(broken):
-    found = "; ".join(f"this {kind} has {warning}" for kind, warning in broken)
+    warnings = "; ".join(f"this {kind} has {warning}" for kind, warning in broken)
     return {
         "permissionDecision": "deny",
         "permissionDecisionReason": (
-            f"Not posted: {found}. An unclosed <details> hides every line after it, and a "
-            "stray </details> renders as text. Fix the markup and rerun the command. An "
-            "`# overage:` line does not post broken markup."),
+            f"Not posted: {warnings}. An unclosed <details> hides every line after it, and "
+            "a stray </details> renders as text. Fix the markup and rerun the command. An "
+            "`# overage:` line cannot override this."),
     }
 
 
-def problems(posts):
-    """Each post the hook stops, as (kind, words, budget). Words is
-    UNREADABLE when the hook cannot read the body, which could be any
-    length, so it fails closed."""
+def budget_stops(posts):
+    """Each post the budget stops, as (kind, words, budget). Words is
+    UNREADABLE for a body the hook cannot read."""
     found = []
     for kind, body in posts:
         if body is UNREADABLE:
@@ -637,8 +652,8 @@ def problems(posts):
 
 def describe(found):
     return "; ".join(
-        f"the hook cannot read the body of this {kind}, so it cannot measure it against "
-        f"its budget of {budget}" if count is UNREADABLE
+        f"the hook cannot read this {kind}'s body, so cannot check it against its budget "
+        f"of {budget}" if count is UNREADABLE
         else f"this {kind} has {count} visible words, over its budget of {budget}"
         for kind, count, budget in found)
 
@@ -647,18 +662,20 @@ def deny(found):
     unreadable = ""
     if any(count is UNREADABLE for _, count, _ in found):
         unreadable = (
-            " For a body the hook cannot read, name the body file by a literal path, such as "
-            "`--body-file /tmp/post.md` or `--body \"$(cat /tmp/post.md)\"`, not through a "
-            "variable, and write it with `cat` and a heredoc or the Write tool.")
+            " Save each body to a regular file that exists, and name it by a literal path, "
+            "such as `--body-file /tmp/post.md`, not through a variable. Write the file with "
+            "`cat` and a heredoc, or with the Write tool. When the body must stay unreadable, "
+            "rerun the same command with a final line `# overage: <why the hook cannot read "
+            "it>`.")
     return {
         "permissionDecision": "deny",
         "permissionDecisionReason": (
             f"Not posted: {describe(found)}.{unreadable} Run the scannable skill on each draft, "
             "and post its edited version. Four things stay visible: the outcome, what the "
             "reader must do, the reason behind a decision, and what could break. When a draft "
-            "cannot fit without hiding one of them, or the hook cannot read it, rerun the same "
-            "command with a final line `# overage: <what the extra words carry>`. That line "
-            "asks the user to approve the post in a permission prompt. It does not post."),
+            "cannot fit without hiding one of them, rerun the same command with a final line "
+            "`# overage: <what the extra words carry>`. That line asks the user to approve the "
+            "post in a permission prompt. It does not post."),
     }
 
 
@@ -672,14 +689,14 @@ def ask(found, reason, cwd):
     return {
         "permissionDecision": "ask",
         "permissionDecisionReason": (
-            f"Over budget: {describe(found)}. The model's reason: {reason}. "
+            f"Needs approval: {describe(found)}. The model's reason: {reason}. "
             "Approve to post it as written."),
     }
 
 
 def log(found, reason, cwd):
-    """Append each overage to the local log. The log records the request for
-    approval, because no hook sees whether the user then approved it. An
+    """Append each stopped post to the local log. The log records the request
+    for approval, because no hook sees whether the user then approved it. An
     unreadable body logs its words as null."""
     state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
     path = Path(state) / "scannable/overages.log"
@@ -700,12 +717,11 @@ def decide(event):
         return None
     cwd = event.get("cwd") or os.getcwd()
     posts, reason = posts_in(command, cwd)
-    # Broken markup has no fair case, so it is checked first, and no
-    # `# overage:` line can turn its deny into an ask.
+    # Checked first, so no `# overage:` line can turn it into an ask.
     broken = broken_markup(posts)
     if broken:
         return deny_markup(broken)
-    found = problems(posts)
+    found = budget_stops(posts)
     if not found:
         return None
     return ask(found, reason, cwd) if reason else deny(found)

@@ -1,5 +1,7 @@
 # Enforce Scannable Writing
 
+> **Extended by [ADR 0010](0010-budget-hook-fails-closed.md)** — the hook also denies a body it cannot read and broken `<details>` markup, and skips the budget for wayfinder posts.
+
 Posts that teammates read get cut to a word budget by an editing pass, the `scannable` skill, and a PreToolUse hook catches over-budget GitHub posts that skip it. We chose enforcement over more guidance, because the guidance already existed: the global "Write to be scanned" rules and `pull-request`'s 250-word budget. A two-month audit of my own posts still found a median PR body of about 420 words, and no skill edited a draft before posting it.
 
 ## Decision Made

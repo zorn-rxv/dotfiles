@@ -177,9 +177,19 @@ class DeniesABodyItCannotRead(HookCase):
         command = 'for k in a b; do gh issue create --title "$k" --body-file $D/$k.md; done'
         self.assertEqual(self.decision(command), "deny")
 
+    def test_a_reserved_word_before_gh_is_skipped(self):
+        for prefix in ("do", "then", "else", "!", "{", "time", "if"):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self.decision(f"{prefix} gh pr comment 1 --body \"$BODY\""), "deny")
+
+    def test_a_quoted_reserved_word_is_a_command_name(self):
+        # `"do"` is a command named do, not the loop keyword, so no gh runs.
+        self.assertIsNone(self.run_hook(f'"do" gh pr comment 1 --body "$BODY"'))
+
     def test_a_reason_turns_the_deny_into_an_ask(self):
         output = self.run_hook('gh pr comment 1 --body "$BODY"\n# overage: a generated table')
         self.assertEqual(output["permissionDecision"], "ask")
+        self.assertIn("Needs approval", output["permissionDecisionReason"])
         self.assertIn("cannot read", output["permissionDecisionReason"])
         [entry] = self.log_lines()
         self.assertEqual((entry["kind"], entry["words"], entry["reason"]),
@@ -330,7 +340,7 @@ class ReadsEachFormOfBody(HookCase):
         self.assertEqual(self.decision(command), "deny")
 
     def test_a_file_written_another_way_is_denied(self):
-        # The file on disk is stale, and the hook cannot know what replaces it.
+        # The command rewrites the file first, so the copy on disk is not the post.
         self.write("body.md", words(3))
         self.assertEqual(self.decision("python3 make.py >body.md && gh pr comment 1 --body-file body.md"), "deny")
         self.assertEqual(self.decision('echo x | tee body.md; gh pr comment 1 --body "$(cat body.md)"'), "deny")
@@ -376,7 +386,8 @@ class ReadsEachFormOfBody(HookCase):
     def test_a_file_too_large_to_post_is_denied_unread(self):
         # GitHub refuses a body this size, so reading it buys nothing.
         self.write("huge.log", words(300_000))
-        self.assertEqual(self.decision("cat huge.log | gh pr comment 1 --body-file -"), "deny")
+        output = self.run_hook("cat huge.log | gh pr comment 1 --body-file -")
+        self.assertIn("cannot read", output["permissionDecisionReason"])
 
     def test_a_file_redirected_to_stdin(self):
         self.write("body.md", words(101))
@@ -508,6 +519,19 @@ class ReadsGhApiPosts(HookCase):
         payload = json.dumps({"body": words(101)})
         command = f"gh api repos/o/r/issues/3/comments --input - <<'EOF'\n{payload}\nEOF"
         self.assertEqual(self.decision(command), "deny")
+
+    def test_a_variable_in_the_endpoint_still_finds_its_kind(self):
+        # An agent looping over issues puts the number in a variable. Each
+        # variable stands for one path segment, so the endpoint's kind is known.
+        command = f"gh api repos/o/r/issues/$N/comments -f body='{words(101)}'"
+        self.assertIn("Issue or PR comment", self.run_hook(command)["permissionDecisionReason"])
+        command = f"gh api \"repos/$OWNER/${{REPO}}/pulls/3/comments/$ID/replies\" -f body='{words(31)}'"
+        self.assertIn("Thread reply", self.run_hook(command)["permissionDecisionReason"])
+        self.assertIsNone(self.run_hook(f"gh api repos/o/r/issues/$N/comments -f body='{words(100)}'"))
+
+    def test_an_endpoint_that_is_all_variable_passes(self):
+        # It could name any endpoint, including one that only reads.
+        self.assertIsNone(self.run_hook(f'gh api "$EP" -f body=\'{words(500)}\''))
 
     def test_an_input_it_cannot_read_is_denied(self):
         # The payload may hold a body, so it fails closed like a body flag.

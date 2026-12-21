@@ -47,7 +47,7 @@ class HookCase(unittest.TestCase):
                  "cwd": str(self.dir), "tool_input": {"command": command}}
         env = dict(os.environ, XDG_STATE_HOME=str(self.state))
         result = subprocess.run([str(HOOK)], input=json.dumps(event), cwd=self.dir,
-                                env=env, capture_output=True, text=True)
+                                env=env, capture_output=True, text=True, timeout=10)
         # A non-zero exit is a hook error, never a decision: the hook decides
         # only through its JSON.
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -277,6 +277,17 @@ class ReadsEachFormOfBody(HookCase):
         self.write("big.md", words(101))
         self.write("body.md", words(3))
         self.assertEqual(self.decision("cat big.md > body.md; gh pr comment 1 --body-file body.md"), "deny")
+
+    def test_a_named_pipe_is_never_opened(self):
+        # Opening a FIFO with no writer blocks, and the hook would hang.
+        os.mkfifo(self.dir / "pipe")
+        self.assertIsNone(self.run_hook("gh pr view 3; cat pipe | head -c 8"))
+        self.assertIsNone(self.run_hook("gh pr comment 1 --body-file - < pipe"))
+
+    def test_a_file_too_large_to_post_passes_unmeasured(self):
+        # GitHub refuses a body this size, so reading it buys nothing.
+        self.write("huge.log", words(300_000))
+        self.assertIsNone(self.run_hook("cat huge.log | gh pr comment 1 --body-file -"))
 
     def test_a_file_redirected_to_stdin(self):
         self.write("body.md", words(101))

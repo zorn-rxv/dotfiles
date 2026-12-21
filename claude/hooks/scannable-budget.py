@@ -54,6 +54,9 @@ FILE_MARK = re.compile("\x01(\\d+)\x01")
 HEREDOC = re.compile(r"<<(-)?[ \t]*(['\"]?)([A-Za-z_]\w*)\2([^\n]*)\n(.*?)\n(?(1)\t*)\3(?=\n|$)", re.DOTALL)
 CAT_SUBSTITUTION = re.compile(r"\$\(\s*(?:cat\s+|<\s*)(['\"]?)([^\s'\"()$`]+)\1\s*\)")
 HEREDOC_SUBSTITUTION = re.compile(rf"\$\(\s*cat\s*<<{PLACEHOLDER}(\d+){PLACEHOLDER}\s*\)")
+# GitHub refuses a body over 65,536 characters, so a larger file can never
+# post. The hook skips it rather than load a log it has no reason to read.
+MAX_BODY_BYTES = 1024 * 1024
 OPERATORS = ("&&", "||", ";", "|&", "|", "&", "\n", "(", ")")
 # `|&` pipes stderr too, so it feeds the next command like `|`.
 PIPES = ("|", "|&")
@@ -144,6 +147,10 @@ class Shell:
         if path in self.written:
             return self.written[path]
         try:
+            # Only a regular file is safe to open: a FIFO or a device such as
+            # /dev/zero blocks or never ends, and the hook would hang.
+            if not os.path.isfile(path) or os.path.getsize(path) > MAX_BODY_BYTES:
+                return UNREADABLE
             return Path(path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return UNREADABLE

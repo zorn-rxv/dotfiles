@@ -10,7 +10,7 @@ metadata:
 
 # Pull Request
 
-A PR body has one reader: someone without your context, who will skim anything long. **Tell the story**: what was wrong, what you did about it, and what they must decide. Its visible words fit the PR body budget, 150, which `scannable` holds. Depth goes in `<details>`, where it costs no visible words.
+A PR body has one reader: someone without your context, who will skim anything long. **Tell the story**: what was wrong, what you did about it, and what they must decide. Its visible words fit the PR body budget in `scannable`. Depth goes in `<details>`, where only the `<summary>` line counts.
 
 ## 1. Read the change and name its flavor
 
@@ -22,7 +22,7 @@ Three flavors, told apart by what the reviewer cannot get from the diff alone:
 - **Artifact**: the change commits a document, such as research, an ADR, a spec, or a prototype. The artifact *is* the diff, so reading it is the review. The body gives the headline of each finding and the decision it changes, not the findings themselves.
 - **Mechanical**: dependency bumps, generated output, sweeping renames. The reviewer needs the verification evidence and whatever you did by hand against the pattern.
 
-Name the flavor before drafting. It decides which moves below apply.
+Name the flavor before drafting. It decides which of the steps below apply.
 
 ## 2. Tell the story
 
@@ -30,17 +30,17 @@ The body has these parts, in this order:
 
 1. **What this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The line that names the work item, such as the card link, goes above this paragraph, as the checks below require.
 2. **The substance**, under headings named for their content, such as `Three findings that change the export format`. Lead each with a claim rather than a topic. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo. An alternative you considered gets a headline and a link to where it was argued.
-3. **Risk**, as a `<details>` block whose `<summary>` line starts `Risk:` and says what could break and for whom, or that nothing does. Inside goes how to undo it, such as "A revert won't undo this: the migration drops `legacy_notes`", and what did *not* change. The summary line stays visible, so a reviewer who opens nothing still knows how hard to look.
-4. **How I verified**, as a `<details>` block whose `<summary>` line starts `How I verified:` and gives the result, such as "the suite passes, 327 tests". Inside goes the evidence and, for a behavior change, the demo path.
+3. **Risk**, as a `<details>` block whose `<summary>` line starts `Risk:`. It says what could break, for whom, and whether a revert undoes it, or it says that nothing can break. Inside goes how to undo it and what did *not* change. The summary line stays visible, so a reviewer who opens nothing still knows how hard to look.
+4. **How I verified**, as a `<details>` block whose `<summary>` line starts `How I verified:` and gives the result, such as "the suite passes, 327 tests". Inside goes the evidence and, for a behavior change, the demo path. A runtime transcript belongs here when the change's value is a return shape or an edge case that reads better as a session than as a test name. Compose it from `mix run -e` output against seeded fixtures. Piping into `iex -S mix` prints each result with its input missing, so that transcript misrepresents what was typed.
 5. **`Worth a reviewer's attention`**, only when the reviewer must decide something: a skipped lint rule, a deviation from what the task specified, a trade-off you picked a side on. At most three items, one line each. Leave the section out when nothing needs a decision.
 
-The two fixed headings, `Risk` and `How I verified`, are the same in every PR, so a reader knows where to look. Write them in this form, with a blank line after the `<summary>` line and before `</details>`, or GitHub renders the Markdown inside as plain text:
+The two fixed headings, `Risk` and `How I verified`, are the same in every PR, so a reader knows where to look. Write them in this form:
 
 ```markdown
 <details>
-<summary>Risk: a revert undoes this; no production behavior changes.</summary>
+<summary>Risk: a revert won't undo this, because the migration drops `legacy_notes` for every account.</summary>
 
-The detail, in ordinary Markdown.
+How to restore the column from the nightly backup, and what did not change.
 
 </details>
 ```
@@ -55,7 +55,7 @@ Add one picture only when visible behavior changes: a screenshot of the new stat
 
 ## 4. Fit the budget
 
-Save the body to a file, and hand it to `scannable` as a PR body. It edits the file in place, down to the budget. Then read its list of what it moved and cut, and restore anything it got wrong. The pass is done when `scannable` reports the body within 150 visible words, or the user has approved the overage.
+Save the body to a file, and hand it to `scannable` as a PR body. It edits the file in place, down to the budget. Then read its list of what it moved and cut, and restore anything it got wrong. After a restore, hand the file to `scannable` again. The pass is done when `scannable` reports the body within its budget, or reports an overage with its reason, which step 5 carries.
 
 ## 5. Check, then open
 
@@ -76,6 +76,8 @@ Open it with the body file `scannable` edited, rather than an inline `--body`, w
 ```
 gh pr create --draft --title "<title>" --body-file <path> --attach <scratch>/after.png
 ```
+
+When step 4 ended with an overage, end the command with a line `# overage: <the reason scannable gave>`. The budget hook then asks the user to approve the post. Without the line, the hook stops it.
 
 A failed attachment still creates the PR and prints its URL, but `gh` exits non-zero. Recover with `gh pr edit <n> --body-file <path>` and every `--attach` again, since the original body file still holds the local paths.
 

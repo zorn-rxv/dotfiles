@@ -213,7 +213,7 @@ class ReadsADraftFile(unittest.TestCase):
 
 class BudgetsMatchTheSkill(unittest.TestCase):
     """The skill states each budget in a table, and the PreToolUse hook reads
-    them from budgets.py. A number changed in one place only lets a post
+    them from budgets.py. A number changed in only one place lets a post
     through, or stops it, at a length the skill never asked for."""
 
     def test_budgets_py_matches_the_skill_table(self):

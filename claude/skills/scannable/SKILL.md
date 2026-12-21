@@ -65,14 +65,14 @@ Four things stay visible whatever the count, because a reader who never opens `<
 - the reason behind a decision, usually the clause that starts "because"
 - what could break, and for whom
 
-When the draft cannot fit its budget without hiding one of those four, stop editing. Ask the user to approve the overage, with the count, the budget, and one line on what the extra words carry. The reason goes to the user, not into the post, because a note about length tells the reader nothing.
+When the draft cannot fit its budget without hiding one of those four, stop editing, and write one line on what the extra words carry. That line is the overage reason. It goes to the user, not into the post, because a note about length tells the reader nothing.
 
-A post made with `gh` gets that approval from a hook instead. The hook stops any `gh` post over its budget. End the `gh` command with a line `# overage: <what the extra words carry>`, and the hook shows the user a permission prompt with the count, the budget, and that line. A shell comment never reaches the post. Do not also ask in chat, because the prompt is the approval.
+A post made with `gh` gets its approval from a hook. The hook stops any `gh` post over its budget. End the `gh` command with a line `# overage: <the overage reason>`, and the hook shows the user a permission prompt with the count, the budget, and that line. A shell comment never reaches the post. Do not also ask in chat, because the prompt is the approval. For any other post, ask the user to approve the overage, with the count, the budget, and the overage reason.
 
 ## 3. Report
 
 Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Restore a changed fact to its original claim. Put a missing fact back where it was when the draft has room, and otherwise into `<details>`, unless it is one of the four things that stay visible. Then re-measure, and when the draft is over budget again, return to the Edit passes.
 
-Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
+Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 150 words, about 1m 7s to read`. When the draft stopped over budget, also report the overage reason, so the skill that posts it can put the reason on its `gh` command. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
 
-The edit is done when three things hold. The draft fits its budget, or the user has approved the overage. Every fact in the original is still in the draft and says what it said before. And the count you report comes from the last run of `measure.py`.
+The edit is done when three things hold. The draft fits its budget, or you reported the overage reason. Every fact in the original is still in the draft and says what it said before. And the count you report comes from the last run of `measure.py`.

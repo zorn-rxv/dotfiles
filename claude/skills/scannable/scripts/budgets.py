@@ -1,8 +1,8 @@
 """The word budget for each kind of post, in visible words.
 
-The table in SKILL.md is what the skill edits to, and the PreToolUse hook in
-claude/hooks/scannable-budget.py reads these numbers to decide when a post
-pauses for approval. bin/test-scannable fails when the two disagree.
+The skill edits a draft to the table in SKILL.md. The PreToolUse hook in
+claude/hooks/scannable-budget.py reads these numbers to decide when to stop a
+post. bin/test-scannable fails when the two disagree.
 """
 
 BUDGETS = {

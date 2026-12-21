@@ -10,7 +10,7 @@ The instructions every Claude Code session loads no matter which project it's in
 
 ### Claude Code settings — `claude/`
 
-My Claude Code `settings.json`, `keybindings.json`, status line script, and the `hooks/` the settings register. The status line and the shell hooks need `jq`. The hook that stops over-budget GitHub posts needs `python3`, and it writes each overage it asks about to `~/.local/state/scannable/overages.log`.
+My Claude Code `settings.json`, `keybindings.json`, status line script, and the `hooks/` the settings register. The status line and the shell hooks need `jq`. The hook that stops over-budget GitHub posts needs `python3`, and it logs each overage it asks me to approve to `~/.local/state/scannable/overages.log`.
 
 `cleanupPeriodDays` keeps session transcripts for a year instead of the default 30 days. When a human reviewer finds a bug that my automated review before the PR (`/diff-review`, then `/code-review`) missed, I read the transcript of the session that built the PR. The transcript shows whether each review step ran and what it reported. The same kind of bug can come back months later, and by then the default has deleted the transcript of the first one. The setting also keeps checkpoints, plans, debug logs, and leftover subagent worktrees for a year. Transcripts and logs take about 13 GB of disk a year.
 

@@ -31,8 +31,8 @@ The job is done when the file exists and every claim in it cites its source.
 
 When the agent returns a draft for a GitHub issue:
 
-1. Turn the draft into the comment. It opens with a summary of the findings, in 100 words or fewer, and puts the full findings below it in a `<details>` block whose `<summary>` line is `Full findings`. Hand the draft to `scannable` as an issue or PR comment, so the summary fits its budget.
-2. Give the user the draft's path, and wait for their approval. They may edit the draft before they approve, so post the file as it stands then.
+1. Turn the draft into the comment. It opens with a short summary of the findings, and puts the full findings below it in a `<details>` block whose `<summary>` line is `Full findings`. Hand the draft to `scannable` as an issue or PR comment, so the summary and that line fit its budget.
+2. Give the user the draft's path, and wait for their approval. They may edit the draft before they approve, so post the file as it stands then. When they edited it, hand it to `scannable` again before you post, and show them what it changed.
 3. Post it with `gh issue comment <n> --body-file <draft>`, which prints the new comment's URL.
 4. Once the URL prints, delete the draft and give the user the URL.
 

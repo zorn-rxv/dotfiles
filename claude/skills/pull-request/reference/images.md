@@ -16,7 +16,7 @@ The URL is not fetchable on its own — GitHub rewrites it at render time into a
 
 **`data:` URIs are stripped.** The sanitizer removes the `src` attribute outright, leaving an image element with no source — a broken image rather than alt text. There is no inlining an image into a body.
 
-Two more limits worth carrying. GitHub sets `max-width: 100%` on every image and strips any `style` you supply, so plain `![](url)` already fills the container and `width`/`height` on a raw `<img>` are the only way to make one *smaller* — reach for them when a thumbnail is genuinely wanted, not by default. And a body with more than about ten embedded images is one the reviewer scrolls past rather than reads; list the rest by filename.
+One more limit worth carrying. GitHub sets `max-width: 100%` on every image and strips any `style` you supply, so plain `![](url)` already fills the container and `width`/`height` on a raw `<img>` are the only way to make one *smaller* — reach for them when a thumbnail is genuinely wanted, not by default.
 
 ## Theme-aware screenshots: an orphan branch
 

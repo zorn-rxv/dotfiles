@@ -3,24 +3,23 @@
 
 The scannable skill edits a draft down to the budget for its kind, and skills
 hand their drafts to it. Discussion posts and review summaries come from ad hoc
-sessions that no skill writes, so this hook is the backstop. ADR 0008 records
-why the budget is enforced rather than advised.
+sessions, and no skill drafts them, so this hook is the backstop. ADR 0008
+records why the budget is enforced rather than advised.
 
 It reads the body of each `gh` command that posts, measures its visible words
 with the skill's own measure.py, and compares them to budgets.py:
 
 - Within budget, or a body it cannot read: no output, so the call goes through
-  the normal permission rules. The hook is a backstop, not a gate on every
-  form a body can take.
+  the normal permission rules.
 - Over budget: deny, and tell the model to run scannable first.
 - Over budget, with a `# overage: <reason>` comment in the command: ask. The
   user approves or declines the post in a permission prompt. The comment never
-  lets a post through by itself, because a model that can excuse itself is the
+  lets a post through by itself. Guidance that the model can waive is the
   guidance that already failed. The reason goes to a local log, not into the
   post, because a note about length tells the reader nothing.
 
-A bug here exits non-zero, which Claude Code reports without blocking the
-call, so a broken hook never stops a post.
+When the hook hits a bug, it exits non-zero. Claude Code reports that without
+blocking the call, so a broken hook never stops a post.
 """
 
 import json
@@ -37,7 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/scannabl
 from budgets import BUDGETS  # noqa: E402
 from measure import measure  # noqa: E402
 
-# A body the hook could not read. The post goes through unmeasured.
+# A body the hook cannot read, or no heredoc on stdin. Either way there is
+# nothing to measure, and the post goes through unmeasured.
 UNREADABLE = None
 
 
@@ -134,7 +134,9 @@ def tokenize(command, bodies):
             if c == '"':
                 quote = None
             elif c == "\\" and i + 1 < len(command) and command[i + 1] in '$`"\\\n':
-                word.add(command[i + 1])
+                # A backslash before a newline joins the lines, as in bash.
+                if command[i + 1] != "\n":
+                    word.add(command[i + 1])
                 i += 1
             elif c in "$`":
                 word.add(c, dynamic=True)
@@ -144,7 +146,10 @@ def tokenize(command, bodies):
             quote = c
             word.started = True
         elif c == "\\" and i + 1 < len(command):
-            word.add(command[i + 1])
+            # A backslash before a newline continues the command on the next
+            # line. It is no word, so a multi-line command reads as one line.
+            if command[i + 1] != "\n":
+                word.add(command[i + 1])
             i += 1
         elif c == "#" and not word.started:
             end = command.find("\n", i)
@@ -199,7 +204,8 @@ def read_file(path, cwd):
         return UNREADABLE
 
 
-def value(word):
+def literal_text(word):
+    """The word's text, or UNREADABLE when the shell would expand part of it."""
     return UNREADABLE if word.dynamic else word.text
 
 
@@ -237,12 +243,12 @@ def subcommand_posts(kind, args, cwd, stdin):
     while i < len(args):
         found = flag_value(args, i, "--body", "-b")
         if found:
-            posts.append((kind, value(found[0])))
+            posts.append((kind, literal_text(found[0])))
             i += found[1]
             continue
         found = flag_value(args, i, "--body-file", "-F")
         if found:
-            path = value(found[0])
+            path = literal_text(found[0])
             if path == "-":
                 posts.append((kind, stdin))
             else:
@@ -308,7 +314,7 @@ def api_posts(args, cwd, stdin):
             else:
                 word = args[i + 1]
             step = 1 if inline else 2
-            raw = word and value(word)
+            raw = word and literal_text(word)
             if name in ("-X", "--method"):
                 method = (raw or "").upper()
             elif name == "--input":
@@ -324,7 +330,7 @@ def api_posts(args, cwd, stdin):
             i += step
             continue
         if endpoint is None and not text.startswith("-"):
-            endpoint = value(args[i])
+            endpoint = literal_text(args[i])
         i += 1
     if not endpoint:
         return []
@@ -439,15 +445,21 @@ def deny(overages):
         "permissionDecision": "deny",
         "permissionDecisionReason": (
             f"Not posted: {describe(overages)}. Run the scannable skill on the draft, and post "
-            "its edited version. If the draft cannot fit without hiding the outcome, what the "
-            "reader must do, the reason behind a decision, or what could break, rerun the same "
-            "command with a final line `# overage: <what the extra words carry>`. That line "
-            "asks the user to approve the overage in a permission prompt. It does not post."),
+            "its edited version. Four things stay visible: the outcome, what the reader must "
+            "do, the reason behind a decision, and what could break. When the draft cannot fit "
+            "without hiding one of them, rerun the same command with a final line "
+            "`# overage: <what the extra words carry>`. That line asks the user to approve the "
+            "overage in a permission prompt. It does not post."),
     }
 
 
 def ask(overages, reason, cwd):
-    log(overages, reason, cwd)
+    # A log that cannot be written must not drop the ask. Without it the post
+    # would go through the normal permission rules, unchecked.
+    try:
+        log(overages, reason, cwd)
+    except OSError:
+        pass
     return {
         "permissionDecision": "ask",
         "permissionDecisionReason": (

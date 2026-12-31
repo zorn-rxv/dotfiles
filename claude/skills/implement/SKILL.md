@@ -23,12 +23,12 @@ The argument is an Asana card URL, a QuestLog ID, a GitHub issue, or a path to a
 - **A QuestLog issue:** a QuestLog ID such as `QL-90` names an issue file in `~/QuestLog/<repo>/`; `elixir ~/QuestLog/ql.exs path QL-90` prints its path, and that file is the spec. An issue that moved to GitHub is closed, and its Resolution links its GitHub issue. Work that GitHub issue instead.
 - **A GitHub issue:** named as `#123`, `123`, or its URL. It must belong to the repo you are in, so stop when a URL names another repo. Read its body with `gh issue view <n>`, **and every comment** with `gh issue view <n> --comments`: outside a terminal, `--comments` prints the comments without the body. Read where it sits with `gh issue view <n> --json state,parent,subIssues,blockedBy`. Each of `subIssues` and `blockedBy` holds a `totalCount` and its `nodes`. An issue with sub-issues is an epic, so ask which sub-issue to build. An issue whose `blockedBy` nodes include an open issue is not ready to build. A body line `Asana card: <URL>` links its card; read that card as above, because its comments can hold decisions.
 
-When the work is a bug or a security concern, check its diagnosis against git history before you build, because a wrong diagnosis leads to a fix nobody needs. Skip this check when an open PR already covers the work, since step 2 then goes straight to its review. Run `git fetch` first, and read the history and the code at the remote default branch, because the local checkout may be stale.
+When the work is a bug or a security concern, check its diagnosis against git history before you build, because a wrong diagnosis leads to a fix nobody needs. Skip this check in a linked worktree whose branch has an open PR for this work item, since step 2 then goes straight to its review. Run `git fetch` first, and read the history and the code at the remote default branch, because the local checkout may be stale.
 
-- **The work item has a "How we got here" section:** `/grill` already traced the history, so do not search again. Check each of the section's claims against the current code.
-- **It has no such section:** find the commit that introduced the fault, what that commit meant to do, and what has changed around it since. When that section or your search finds no clear origin, say so and carry on.
+- **The work item has a "How we got here" section:** `/grill` already traced the history, so check only the section's claims against the current code.
+- **It has no such section:** find the commit that introduced the fault, what that commit meant to do, and what has changed around it since.
 
-When the history or the current code contradicts the diagnosis or the fix the work item asks for, stop. Tell the user what the work item claims, what the evidence shows, and which commits show it.
+When neither the section nor your search shows a clear origin, say so and carry on. When the history or the current code contradicts the work item's diagnosis or its requested fix, stop. Tell the user what the work item claims, what the evidence shows, and which commits show it.
 
 If the work is not settled enough to build, stop and say so. `/grill` settles it; `/to-tickets` splits it when it is settled but too big for one branch. Neither is something to push through.
 

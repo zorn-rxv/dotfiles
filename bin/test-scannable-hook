@@ -59,6 +59,13 @@ class HookCase(unittest.TestCase):
         output = self.run_hook(command)
         return output and output["permissionDecision"]
 
+    def assert_denied_with_count(self, command, kind, count):
+        # A bare deny proves little. An unreadable body is denied too, and a PR
+        # body and an issue body share a budget, so name the kind and the count.
+        output = self.run_hook(command)
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn(f"this {kind} has {count} visible words", output["permissionDecisionReason"])
+
     def log_lines(self):
         log = self.state / "scannable/overages.log"
         if not log.exists():
@@ -69,15 +76,14 @@ class HookCase(unittest.TestCase):
 class DeniesAnOverBudgetPost(HookCase):
 
     def test_a_pr_body_within_budget_passes_silently(self):
-        self.assertIsNone(self.run_hook(f'gh pr create --draft --title "t" --body "{words(150)}"'))
+        self.assertIsNone(self.run_hook(f'gh pr create --draft --title "t" --body "{words(200)}"'))
 
     def test_a_pr_body_over_budget_is_denied(self):
-        output = self.run_hook(f'gh pr create --draft --title "t" --body "{words(151)}"')
+        output = self.run_hook(f'gh pr create --draft --title "t" --body "{words(201)}"')
         self.assertEqual(output["permissionDecision"], "deny")
         reason = output["permissionDecisionReason"]
-        self.assertIn("PR body", reason)
-        self.assertIn("151", reason)
-        self.assertIn("150", reason)
+        self.assertIn("this PR body has 201 visible words, over its budget of 200", reason)
+        self.assertIn("the problem, in a PR body that states one", reason)
         self.assertIn("scannable", reason)
         self.assertIn("# overage:", reason)
 
@@ -93,29 +99,29 @@ class DeniesAnOverBudgetPost(HookCase):
         self.assertIsNone(self.run_hook(f'gh pr create --body "{words(500)}"', tool_name="Write"))
 
     def test_a_denial_writes_no_log(self):
-        self.assertEqual(self.decision(f'gh pr create --body "{words(151)}"'), "deny")
+        self.assertEqual(self.decision(f'gh pr create --body "{words(201)}"'), "deny")
         self.assertEqual(self.log_lines(), [])
 
 
 class AsksWhenTheModelGivesAReason(HookCase):
 
     def test_a_reason_turns_the_deny_into_an_ask(self):
-        output = self.run_hook(f'gh pr create --body "{words(151)}"\n# overage: an incident timeline')
+        output = self.run_hook(f'gh pr create --body "{words(201)}"\n# overage: an incident timeline')
         self.assertEqual(output["permissionDecision"], "ask")
         self.assertIn("an incident timeline", output["permissionDecisionReason"])
-        self.assertIn("151", output["permissionDecisionReason"])
+        self.assertIn("201", output["permissionDecisionReason"])
 
     def test_an_unwritable_log_still_asks(self):
         # A blocked log must not drop the ask, or the post would go through
         # the normal permission rules unchecked.
         self.state.write_text("a file where the state directory should be")
-        self.assertEqual(self.decision(f'gh pr create --body "{words(151)}"  # overage: x'), "ask")
+        self.assertEqual(self.decision(f'gh pr create --body "{words(201)}"  # overage: x'), "ask")
 
     def test_an_ask_is_logged_with_its_reason(self):
-        self.run_hook(f'gh pr create --body "{words(151)}"  # overage: an incident timeline')
+        self.run_hook(f'gh pr create --body "{words(201)}"  # overage: an incident timeline')
         [entry] = self.log_lines()
         self.assertEqual((entry["kind"], entry["words"], entry["budget"], entry["reason"]),
-                         ("PR body", 151, 150, "an incident timeline"))
+                         ("PR body", 201, 200, "an incident timeline"))
 
     def test_a_reason_on_a_post_within_budget_changes_nothing(self):
         self.assertIsNone(self.run_hook(f'gh pr create --body "{words(10)}"  # overage: none'))
@@ -123,10 +129,10 @@ class AsksWhenTheModelGivesAReason(HookCase):
 
     def test_a_reason_inside_the_body_is_not_a_reason(self):
         # Text in the body would post, so it can never stand in for the comment.
-        self.assertEqual(self.decision(f'gh pr create --body "{words(151)} # overage: x"'), "deny")
+        self.assertEqual(self.decision(f'gh pr create --body "{words(201)} # overage: x"'), "deny")
 
     def test_an_empty_reason_is_not_a_reason(self):
-        self.assertEqual(self.decision(f'gh pr create --body "{words(151)}"  # overage:'), "deny")
+        self.assertEqual(self.decision(f'gh pr create --body "{words(201)}"  # overage:'), "deny")
 
 
 class DeniesBrokenDetailsMarkup(HookCase):
@@ -394,21 +400,21 @@ class ReadsEachFormOfBody(HookCase):
 
     def test_heredoc_substitution(self):
         command = ("gh pr create --title t --body \"$(cat <<'EOF'\n"
-                   f"A \"quoted\" line, with 'apostrophes' and $dollars.\n{words(150)}\n"
+                   f"A \"quoted\" line, with 'apostrophes' and $dollars.\n{words(200)}\n"
                    "EOF\n)\"")
-        self.assertEqual(self.decision(command), "deny")
+        self.assert_denied_with_count(command, "PR body", 207)
 
     def test_heredoc_substitution_within_budget(self):
-        command = f"gh pr create --title t --body \"$(cat <<'EOF'\n{words(140)}\nEOF\n)\""
+        command = f"gh pr create --title t --body \"$(cat <<'EOF'\n{words(190)}\nEOF\n)\""
         self.assertIsNone(self.run_hook(command))
 
     def test_heredoc_on_stdin(self):
-        command = f"gh pr create --title t --body-file - <<'EOF'\n{words(151)}\nEOF"
+        command = f"gh pr create --title t --body-file - <<'EOF'\n{words(201)}\nEOF"
         self.assertEqual(self.decision(command), "deny")
 
     def test_each_command_in_a_chain(self):
-        command = f"cd {self.dir} && gh pr edit 3 --body '{words(151)}' && echo done"
-        self.assertEqual(self.decision(command), "deny")
+        command = f"cd {self.dir} && gh pr edit 3 --body '{words(201)}' && echo done"
+        self.assert_denied_with_count(command, "PR body", 201)
 
     def test_an_environment_assignment_before_gh(self):
         self.assertEqual(self.decision(f"GH_REPO=o/r gh pr review 3 --comment -b '{words(41)}'"), "deny")
@@ -424,14 +430,16 @@ class ReadsEachFormOfBody(HookCase):
         self.assertEqual(self.decision(f'gh pr create --title t --body "`cat x` {words(10)}"'), "deny")
 
     def test_a_dollar_in_single_quotes_is_literal(self):
-        self.assertEqual(self.decision(f"gh pr create --title t --body '$HOME {words(150)}'"), "deny")
+        self.assert_denied_with_count(
+            f"gh pr create --title t --body '$HOME {words(200)}'", "PR body", 201)
 
     def test_escapes_in_double_quotes(self):
-        self.assertEqual(self.decision(f'gh pr create --body "\\$5 and \\"quotes\\" {words(148)}"'), "deny")
+        self.assert_denied_with_count(
+            f'gh pr create --body "\\$5 and \\"quotes\\" {words(198)}"', "PR body", 201)
 
     def test_a_hash_inside_a_word_starts_no_comment(self):
         # Were `a#b` a comment start, the body flag after it would be dropped.
-        self.assertEqual(self.decision(f"gh pr create --title a#b --body '{words(151)}'"), "deny")
+        self.assertEqual(self.decision(f"gh pr create --title a#b --body '{words(201)}'"), "deny")
 
     def test_semicolon_and_or_separate_commands(self):
         command = f"true; false || gh issue comment 5 --body '{words(101)}'"
@@ -458,7 +466,7 @@ class ReadsEachFormOfBody(HookCase):
         self.assertEqual(self.decision(f'gh pr comment 7 --body "$(cat \'{path.name}\')"'), "deny")
 
     def test_heredoc_with_tab_stripping_and_double_quoted_delimiter(self):
-        command = f'gh pr create --title t --body-file - <<-"EOF"\n\t{words(151)}\n\tEOF'
+        command = f'gh pr create --title t --body-file - <<-"EOF"\n\t{words(201)}\n\tEOF'
         self.assertEqual(self.decision(command), "deny")
 
     def test_two_posts_name_the_one_over_budget(self):
@@ -616,8 +624,8 @@ class ReadsGhApiPosts(HookCase):
         self.assertEqual(self.decision(f"gh api repos/o/r/issues -f title=t -f body='{words(201)}'"), "deny")
 
     def test_an_edit_to_a_pr(self):
-        command = f"gh api -X PATCH repos/o/r/pulls/3 -f body='{words(151)}'"
-        self.assertEqual(self.decision(command), "deny")
+        command = f"gh api -X PATCH repos/o/r/pulls/3 -f body='{words(201)}'"
+        self.assert_denied_with_count(command, "PR body", 201)
 
     def test_a_json_input_file(self):
         path = self.write("payload.json", json.dumps({"body": words(101)}))
@@ -631,13 +639,14 @@ class ReadsGhApiPosts(HookCase):
             ("repos/o/r/pulls/3/reviews/9/events", "POST", "Review summary", 40),
             ("repos/o/r/issues/comments/9", "PATCH", "Issue or PR comment", 100),
             ("repos/o/r/issues", "POST", "Issue body", 200),
-            ("repos/o/r/pulls", "POST", "PR body", 150),
+            ("repos/o/r/pulls", "POST", "PR body", 200),
         ]
         for endpoint, method, kind, budget in cases:
             with self.subTest(endpoint=endpoint):
                 over = self.run_hook(f"gh api -X {method} {endpoint} -f body='{words(budget + 1)}'")
                 self.assertEqual(over["permissionDecision"], "deny")
-                self.assertIn(kind, over["permissionDecisionReason"])
+                self.assertIn(f"this {kind} has {budget + 1} visible words",
+                              over["permissionDecisionReason"])
                 self.assertIsNone(self.run_hook(f"gh api -X {method} {endpoint} -f body='{words(budget)}'"))
 
     def test_inline_field_and_method_flags(self):

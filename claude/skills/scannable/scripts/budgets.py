@@ -6,7 +6,7 @@ post. bin/test-scannable fails when the two disagree.
 """
 
 BUDGETS = {
-    "PR body": 150,
+    "PR body": 200,
     "Review summary": 40,
     "Inline review comment": 60,
     "Thread reply": 30,

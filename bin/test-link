@@ -6,8 +6,8 @@
 # config that is not tracked yet. A regression there deletes the only copy of
 # a file without a word, so each outcome gets a case here rather than a
 # one-time manual check. It also checks that every hook settings.json
-# registers resolves to a linked script, and that a dangling skill link is
-# reported.
+# registers resolves to a linked script, or is harmless when it is inline and
+# its tool is missing, and that a dangling skill link is reported.
 
 set -euo pipefail
 
@@ -100,7 +100,20 @@ done
 hook_commands="$(jq -r '.hooks[]?[]?.hooks[]?.command' "$repo_root/claude/settings.json")"
 while IFS= read -r command; do
   [ -n "$command" ] || continue
-  assert "hook resolves: $command" test -x "${command/#\~/$home}"
+  case "$command" in
+    "/bin/sh -c "*)
+      # A tool such as Rex writes its own inline hook, and finds it again by
+      # its exact text. A script in claude/hooks/ would make Rex add a second
+      # copy. An inline hook has no file to resolve, so run it where its tool
+      # is missing, as on a machine without Rex. It must exit 0 in silence,
+      # or every session there starts with a hook error.
+      status=0
+      HOME="$home" PATH=/usr/bin:/bin bash -c "$command" >"$out" 2>&1 </dev/null || status=$?
+      assert "inline hook exits 0 without its tool: $command" test "$status" -eq 0
+      assert "inline hook is silent without its tool: $command" test ! -s "$out"
+      ;;
+    *) assert "hook resolves: $command" test -x "${command/#\~/$home}" ;;
+  esac
 done <<<"$hook_commands"
 
 stray="$home/elsewhere"

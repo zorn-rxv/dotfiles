@@ -101,8 +101,10 @@ a blank line after the `<summary>` line and before `</details>`, so GitHub
 renders the list. Do this even when another skill writes the issue. When the
 session ends in several issues, put the trace in the one that fixes the
 problem. When the trace found no clear origin, write one line in the block on
-what you checked instead of the steps. When the session is about a security
-hole that is still open and the repo is public, ask the user where the issue
-goes before anything about the hole is posted.
+what you checked instead of the steps.
+
+When the session or its trace turns up a security hole that is still open and
+the repo is public, ask the user where the finding goes before you write it
+into any of these: a glossary entry, an ADR, or an issue.
 
 All of these are for repos. A session that is not about a codebase just ends.

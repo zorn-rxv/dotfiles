@@ -58,25 +58,25 @@ Make these passes in order, and re-measure after each one. Always make the first
    ```
 
 3. **Cut words that carry no fact.** This means a restatement of a fact the draft keeps elsewhere, narration of how you worked, filler softeners such as "basically" or "really", and a closing summary of what came before it. A word that states uncertainty, such as "likely", is a qualifier, and a caveat names a condition, so both carry a fact. Each stays with the claim it qualifies, visible or in `<details>` together. A fact you would cut goes into `<details>` instead, even a small one such as a number, a link, or a caveat. Moving it costs no visible words. Only the person who wrote the draft knows which fact a reader will need.
-4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole, unless it carries one of the five things below that stay visible. Move one such sentence at a time, and stop once the draft fits.
+4. **Tighten each sentence** under the global rules: one idea, active voice, present tense. Tightening changes the words, not the claim. Keep every condition, option, and qualifier, and keep a request phrased as a request. A sentence that cannot get shorter without changing its claim moves into `<details>` whole, unless it carries one of the things below that stay visible. Move one such sentence at a time, and stop once the draft fits.
 
-Five things stay visible whatever the count, because a reader who never opens `<details>` still needs them:
+These things stay visible whatever the count, because a reader who never opens `<details>` still needs them:
 
 - the outcome
 - what the reader must do, if anything
 - the reason behind a decision, usually the clause that starts "because"
 - what could break, and for whom
-- the problem, in a PR body that states one: what happens today, and who it hurts
+- the problem, in a PR body that states one
 
-All five apply inside a list too: keep each item that carries one visible, or state what those items carry in visible text. A release's change list, for example, can hold items that change what users see or do, and each of those is what could break, and for whom. Before you move such a list into `<details>`, write that text. It names each such change and who it affects, and it states each action or reason in full.
+They stay visible inside a list too: keep visible each item that carries one, or state what those items carry in visible text. A release's change list, for example, can hold items that change what users see or do, and each of those is what could break, and for whom. Before you move such a list into `<details>`, write that text. It names each such change and who it affects, and it states each action or reason in full.
 
-When the draft cannot fit its budget without hiding one of those five, stop editing, and write one line on what the extra words carry. That line is the overage reason. It goes to the user, not into the post, because a note about length tells the reader nothing.
+When the draft cannot fit its budget without hiding one of those things, stop editing, and write one line on what the extra words carry. That line is the overage reason. It goes to the user, not into the post, because a note about length tells the reader nothing.
 
 A post made with `gh` gets its approval from a hook. The hook stops any `gh` post over its budget, and any `gh` post whose body it cannot read, such as a body file named through a shell variable. Name the body file by a literal path, so the hook can measure it. End the `gh` command with a line `# overage: <the overage reason>`, and the hook shows the user a permission prompt with the count, the budget, and that line. A body the hook cannot read takes the same line, and its prompt shows no count. A shell comment never reaches the post. Do not also ask in chat, because the prompt is the approval. For any other post, ask the user to approve the overage, with the count, the budget, and the overage reason.
 
 ## 3. Report
 
-Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Restore a changed fact to its original claim. Put a missing fact back where it was when the draft has room, and otherwise into `<details>`, unless it is one of the five things that stay visible. Then re-measure, and when the draft is over budget again, return to the Edit passes.
+Before you report, read the original against the draft, one sentence at a time. Each fact in the original must still be in the draft, visible or inside `<details>`, and say what it said before. Restore a changed fact to its original claim. Put a missing fact back where it was when the draft has room, and otherwise into `<details>`, unless it is one of the things that stay visible. Then re-measure, and when the draft is over budget again, return to the Edit passes.
 
 Write the draft back to its file. Report its count against the budget and its reading time, such as `142 / 200 words, about 1m 7s to read`. When the draft stopped over budget, also report the overage reason, so the skill that posts it can put the reason on its `gh` command. Then list what moved into `<details>` and what you cut, one line each, so the user or the calling skill can restore something you got wrong.
 

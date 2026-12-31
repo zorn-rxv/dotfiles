@@ -877,12 +877,11 @@ def deny(found):
         "permissionDecision": "deny",
         "permissionDecisionReason": (
             f"Not posted: {describe(found)}.{unreadable} Run the scannable skill on each draft, "
-            "and post its edited version. Five things stay visible: the outcome, what the "
-            "reader must do, the reason behind a decision, what could break, and, in a PR body, "
-            "the problem. When a draft "
-            "cannot fit without hiding one of them, rerun the same command with a final line "
-            "`# overage: <what the extra words carry>`. That line asks the user to approve the "
-            "post in a permission prompt. It does not post."),
+            "and post its edited version. These things stay visible: the outcome, what the "
+            "reader must do, the reason behind a decision, what could break, and the problem, in "
+            "a PR body that states one. When a draft cannot fit without hiding one of them, rerun "
+            "the same command with a final line `# overage: <what the extra words carry>`. That "
+            "line asks the user to approve the post in a permission prompt. It does not post."),
     }
 
 

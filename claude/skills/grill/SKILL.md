@@ -100,7 +100,9 @@ Fold them in a `<details>` block whose `<summary>` is `How we got here`, with
 a blank line after the `<summary>` line and before `</details>`, so GitHub
 renders the list. Do this even when another skill writes the issue. When the
 session ends in several issues, put the trace in the one that fixes the
-problem. When the trace describes a security hole that is still open and the
-repo is public, ask the user where the trace goes before any of it is posted.
+problem. When the trace found no clear origin, write one line in the block on
+what you checked instead of the steps. When the session is about a security
+hole that is still open and the repo is public, ask the user where the issue
+goes before anything about the hole is posted.
 
 All of these are for repos. A session that is not about a codebase just ends.

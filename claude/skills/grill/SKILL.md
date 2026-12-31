@@ -66,12 +66,13 @@ Do not block on that. A running exploration is an unsettled prerequisite, so
 only the questions downstream of it wait; ask the rest of the frontier now
 and fold the answer in next round.
 
-When the work is a bug or a security concern, start one lookup before the
-first round: trace how the problem got there. Find the commit that introduced
-it, what that commit meant to do, and what has changed around it since. The
-history often shows that the diagnosis is wrong, or that a second fault is
-hiding the first. So every question that assumes the diagnosis, including
-which fix to pick, is downstream of the trace and waits for it.
+When the work is a bug or a security concern, dispatch a sub-agent before the
+first round to trace how the problem got into the code: the commit that
+introduced it, what that commit meant to do, and what has changed around it
+since. The history often shows that the diagnosis is wrong, or that a second
+fault is hiding the first. Hold every question that assumes the diagnosis,
+including which fix to pick, until the trace is back. When the trace finds no
+clear origin, say so in the next round and ask the held questions anyway.
 
 The **decisions** are the user's. Put each one to them and wait.
 
@@ -90,9 +91,10 @@ own skill. Hand off rather than inventing a format here.
   it decide; do not pre-filter, and do not write a decision for every
   question answered.
 
-Both are for repos. A session that is not about a codebase just ends.
+A bug or a security concern leaves one more thing: the trace. When the session
+ends in an issue, carry the trace into its body as dated steps, oldest first.
+Fold them in a `<details>` block whose `<summary>` is `How we got here`. Do
+this even when another skill writes the issue. When the session ends in
+several issues, put the trace in the one that fixes the problem.
 
-When a session about a bug or a security concern ends in an issue, carry the
-trace into the issue body as dated steps, oldest first, in a `<details>` block
-whose `<summary>` is `How we got here`. This holds when another skill writes
-the issue. The next reader then does not have to repeat the trace.
+All of these are for repos. A session that is not about a codebase just ends.

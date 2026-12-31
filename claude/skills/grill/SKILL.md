@@ -66,6 +66,13 @@ Do not block on that. A running exploration is an unsettled prerequisite, so
 only the questions downstream of it wait; ask the rest of the frontier now
 and fold the answer in next round.
 
+When the work is a bug or a security concern, start one lookup before the
+first round: trace how the problem got there. Find the commit that introduced
+it, what that commit meant to do, and what has changed around it since. The
+history often shows that the diagnosis is wrong, or that a second fault is
+hiding the first. So every question that assumes the diagnosis, including
+which fix to pick, is downstream of the trace and waits for it.
+
 The **decisions** are the user's. Put each one to them and wait.
 
 ## What the session leaves behind
@@ -84,3 +91,8 @@ own skill. Hand off rather than inventing a format here.
   question answered.
 
 Both are for repos. A session that is not about a codebase just ends.
+
+When a session about a bug or a security concern ends in an issue, carry the
+trace into the issue body as dated steps, oldest first, in a `<details>` block
+whose `<summary>` is `How we got here`. This holds when another skill writes
+the issue. The next reader then does not have to repeat the trace.

@@ -26,7 +26,7 @@ Name the flavor before drafting. It decides which of the steps below apply.
 
 ## 2. Tell the story
 
-The body has these parts, in this order. In a mechanical PR, one or two sentences under no heading take the place of parts 1 and 2. They say what changed, link the PR it follows from, if any, and say what it leaves for later.
+The body has these parts, in this order. In a mechanical PR, one or two sentences under no heading take the place of parts 1 and 2. They say what changed, link the PR it follows from, if any, and say what it leaves for later. Follow them with a short list of what you did by hand against the pattern, if anything, citing `path:line` for each.
 
 1. **`## Problem`**, right after the line that names the work item. This section says what happens today and who it hurts, in terms a reader who has not opened the work item can follow. For a new feature, the problem is what people cannot do today.
 2. **`## Solution`**. This section says what changes and why this approach fits the problem. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo. An alternative you considered gets a headline and a link to where it was argued. Further detail goes in `<details>` blocks here. End the section with a link to the PR this one follows from, if any, and what it leaves for later.

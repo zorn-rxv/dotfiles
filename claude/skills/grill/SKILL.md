@@ -71,7 +71,10 @@ first round to trace how the problem got into the code: the commit that
 introduced it, what that commit meant to do, and what has changed around it
 since. The history often shows that the diagnosis is wrong, or that a second
 fault is hiding the first. Hold every question that assumes the diagnosis,
-including which fix to pick, until the trace is back. When the trace finds no
+including which fix to pick, until the trace is back. When that holds every
+question, wait for the trace: the session is not done while it runs. When the
+trace contradicts the diagnosis, open the next round with that finding, and
+replace the held questions with ones that fit it. When the trace finds no
 clear origin, say so in the next round and ask the held questions anyway.
 
 The **decisions** are the user's. Put each one to them and wait.
@@ -93,8 +96,11 @@ own skill. Hand off rather than inventing a format here.
 
 A bug or a security concern leaves one more thing: the trace. When the session
 ends in an issue, carry the trace into its body as dated steps, oldest first.
-Fold them in a `<details>` block whose `<summary>` is `How we got here`. Do
-this even when another skill writes the issue. When the session ends in
-several issues, put the trace in the one that fixes the problem.
+Fold them in a `<details>` block whose `<summary>` is `How we got here`, with
+a blank line after the `<summary>` line and before `</details>`, so GitHub
+renders the list. Do this even when another skill writes the issue. When the
+session ends in several issues, put the trace in the one that fixes the
+problem. When the trace describes a security hole that is still open and the
+repo is public, ask the user where the trace goes before any of it is posted.
 
 All of these are for repos. A session that is not about a codebase just ends.

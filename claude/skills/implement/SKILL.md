@@ -25,10 +25,10 @@ The argument is an Asana card URL, a QuestLog ID, a GitHub issue, or a path to a
 
 When the work is a bug or a security concern, check its diagnosis against git history before you build, because a wrong diagnosis leads to a fix nobody needs. In a linked worktree, do step 2's PR check first, and check the diagnosis only when the branch has no PR yet. Run `git fetch`, then read the history and the code at the remote default branch, because the local checkout may be stale.
 
-- **The work item has a "How we got here" section:** `/grill` already traced the history, so check only the section's claims against the current code, and read the commits to the affected code since the section's last dated step, or since the work item was created when the section has no dated steps.
-- **It has no such section:** find the commit that introduced the fault, what that commit meant to do, and what has changed around it since.
+- **The work item has a "How we got here" section with dated steps:** `/grill` already traced the history, so check only the section's claims against the current code, and read the commits to the affected code from the day before the section's last dated step, because `git log --since` with a bare date skips that morning's commits.
+- **It has no such section, or the section has no dated steps:** find the commit that introduced the fault, what that commit meant to do, and what has changed around it since.
 
-When neither the section nor your search shows a clear origin, say so and carry on. When the history or the current code contradicts the work item's diagnosis or its requested fix, stop. Tell the user what the work item claims, what the evidence shows, and which commits show it.
+When your search finds no clear origin, say so and carry on. When the history or the current code contradicts the work item's diagnosis or its requested fix, stop. Tell the user what the work item claims, what the evidence shows, and which commits show it.
 
 If the work is not settled enough to build, stop and say so. `/grill` settles it; `/to-tickets` splits it when it is settled but too big for one branch. Neither is something to push through.
 

@@ -19,8 +19,8 @@ A PR body has one reader: someone without your context, who will skim anything l
 Three flavors, told apart by what the reviewer cannot get from the diff alone:
 
 - **Behavior change**: the software now does something different. The reviewer needs to *see* it behave, so this flavor carries a demo path, and a picture when the change is visible.
-- **Artifact**: the change commits a document, such as research, an ADR, a spec, or a prototype. The artifact *is* the diff, so reading it is the review. The body gives the headline of each finding and the decision it changes, not the findings themselves.
-- **Mechanical**: dependency bumps, generated output, sweeping renames. The reviewer needs the verification evidence and whatever you did by hand against the pattern.
+- **Artifact**: the change commits a document, such as research, an ADR, a spec, or a prototype. The artifact *is* the diff, so reading it is the review. The Solution gives the headline of each finding and the decision it changes, not the findings themselves.
+- **Mechanical**: dependency bumps, generated output, sweeping renames. The reviewer needs the verification evidence and whatever you did by hand against the pattern. This flavor has no real problem to state, so its body opens with one or two sentences on what changed, in place of the Problem and Solution.
 
 Name the flavor before drafting. It decides which of the steps below apply.
 
@@ -28,13 +28,13 @@ Name the flavor before drafting. It decides which of the steps below apply.
 
 The body has these parts, in this order:
 
-1. **What this is and where it sits.** One or two sentences under no heading: the change, and the arc it belongs to. Link the PR it follows from, if any, and say what it leaves for later. The line that names the work item, such as the card link, goes above this paragraph, as the checks below require.
-2. **The substance**, under headings named for their content, such as `Three findings that change the export format`. Lead each with a claim rather than a topic. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo. An alternative you considered gets a headline and a link to where it was argued.
+1. **`## Problem`**, right after the line that names the work item. It says what happens today and who it hurts, in terms a reader who has not opened the work item can follow. For a new feature, the problem is what people cannot do today.
+2. **`## Solution`**. It says what changes and why this approach fits the problem. Cite `path:line` for anything the reviewer would otherwise go hunting for, and link it when the file lives in this repo. An alternative you considered gets a headline and a link to where it was argued. Further detail goes in `<details>` blocks here, each with a `<summary>` that states a claim. End with where the change sits: link the PR it follows from, if any, and say what it leaves for later.
 3. **Risk**, as a `<details>` block whose `<summary>` line starts `Risk:`. It says what could break, for whom, and whether a revert undoes it, or it says that nothing can break. Inside goes how to undo it and what did *not* change. The summary line stays visible, so a reviewer who opens nothing still knows how hard to look.
 4. **How I verified**, as a `<details>` block whose `<summary>` line starts `How I verified:` and gives the result, such as "the suite passes, 327 tests". Inside goes the evidence and, for a behavior change, the demo path. A runtime transcript belongs here when the change's value is a return shape or an edge case that reads better as a session than as a test name. Compose it from `mix run -e` output against seeded fixtures. Piping into `iex -S mix` prints each result with its input missing, so that transcript misrepresents what was typed.
 5. **`Worth a reviewer's attention`**, only when the reviewer must decide something: a skipped lint rule, a deviation from what the task specified, a trade-off you picked a side on. At most three items, one line each. Leave the section out when nothing needs a decision.
 
-The two fixed headings, `Risk` and `How I verified`, are the same in every PR, so a reader knows where to look. Write them in this form:
+The title already states the outcome, so the body opens with the problem. The `Risk` and `How I verified` summaries are the same in every PR, so a reader knows where to look. Write them in this form:
 
 ```markdown
 <details>
